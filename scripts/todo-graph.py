@@ -10771,7 +10771,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                     if _rx.search(_txt):
                         _bad_inst.append(f"{_rel}: {_label}")
                 if _is_agents:
-                    for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID", ".claude/settings.json"):
+                    for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID", ".claude/settings.json", "`session_id` from this shell"):
                         if _cl_only in _txt:
                             _bad_inst.append(f"{_rel}: {_cl_only}")
                 if _p.name == "skill-layout-checklist.md":
