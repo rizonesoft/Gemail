@@ -10774,6 +10774,15 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                     for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID", ".claude/settings.json", "`session_id` from this shell"):
                         if _cl_only in _txt:
                             _bad_inst.append(f"{_rel}: {_cl_only}")
+                    if _rel == ".agents/skills/process-plan/SKILL.md":
+                        _pm = re.search(r"Canonical prompt:\s*```text\s*(.*?)```", _txt, re.S)
+                        _sm = re.search(r"^2\.\s+Mint a generation:.*$", _txt, re.M)
+                        if not _pm or not _sm:
+                            _bad_inst.append(f"{_rel}: missing canonical prompt or scheduling step")
+                        else:
+                            for _ph in ("<N>", "<run file>", "<generation>", "<conversation-id>"):
+                                if _ph in _pm.group(1) and _ph not in _sm.group(0):
+                                    _bad_inst.append(f"{_rel}: scheduling step omits canonical prompt placeholder {_ph}")
                 if _p.name == "skill-layout-checklist.md":
                     _sec = ""
                     for _ln, _line in enumerate(_txt.splitlines(), 1):
