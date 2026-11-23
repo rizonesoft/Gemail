@@ -82,7 +82,7 @@ Operator stop: pressing Esc interrupts without the hook firing. A stop or pause 
 
 A red CI read-back is not a stop either: the run repairs it through the loop the `review-todo-section` push block states, and the hook keeps blocking while it does.
 
-Claude Code is the only runner (`AGENTS.md`, operator decision). No other harness starts, adopts, or resumes a campaign.
+Claude Code and Antigravity (Carbon) are the only authorised campaign runners (`AGENTS.md`, operator decision), one session at a time under the shared run guard. No other harness starts, adopts, or resumes a campaign.
 
 Canonical prompt:
 

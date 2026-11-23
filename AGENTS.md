@@ -28,8 +28,8 @@ Agent instructions for this repository. Human orientation lives in `README.md`. 
 | `docs/reviews/` | Per-section review findings, attestations, the derived findings ledger, run records |
 | `docs/phase-runs/` | One findings file per phase run, written as the run goes |
 | `docs/captures/taskpane/` | Committed captures of rendered surfaces, the visual reference for review |
-| `.claude/` | The skills both runners use, Claude Code's subagents (`agents/`), rules, and settings (which wire the campaign Stop hook) |
-| `.agents/` | Carbon's (Antigravity's) wiring: `hooks.json` (the campaign Stop hook) and `skills.json` (which points at `.claude/skills`) |
+| `.claude/` | Claude Code's native skills (`skills/`), subagents (`agents/`), rules (`rules/`), and settings (the campaign Stop hook) |
+| `.agents/` | Antigravity's native skills (`skills/`), always-on rules (`rules/`), and `hooks.json` (the campaign Stop hook) |
 | `.conclave/` | `panel.toml` (the review panel wiring: writer, model registry, and every review slot), `unattended.json` (the unattended run profile), `toolchain-web.json` (the Node pins), and `kits.json` (what the Conclave-SDK kits installed) |
 | `dist/` | Webpack output; ignored, deployed by `.github/workflows/deploy.yml` to GitHub Pages, never authoritative |
 | `build/` | Scratch, caches, and campaign guard state; ignored, never authoritative |
@@ -68,7 +68,7 @@ The lifecycle is: capture, author, validate the plan and source claims, record `
 
 `/process-plan` is the campaign front door: it audits the plan, starts the run guard (the Stop hook in `.claude/settings.json`, the guard file under `build/`, and a heartbeat job), and runs phase after phase until every row is shipped, parked, or blocked.
 
-**Unattended runs** (Conclave-SDK `unattended` kit, imported 2026-11-15) start `process-plan` in a tmux session in WSL on this checkout (`/mnt/d/Gemail`): `python3 scripts/unattended-run.py start [--agent claude|agy] | status | attach | stop`, or the `Gemail Claude campaign` and `Gemail Carbon campaign` desktop shortcuts (one per runner in the profile; only one run is live at a time). Carbon reads the same skills (`.agents/skills.json` points at `.claude/skills`) and is held by the same guard through `.agents/hooks.json`; where a skill names `$CLAUDE_CODE_SESSION_ID`, `CronCreate`, `CronList`, or `CronDelete`, Carbon uses `$ANTIGRAVITY_CONVERSATION_ID` and its `schedule` tool (see `process-plan`, "Running under Carbon"). The profile is `.conclave/unattended.json`, the seed prompt `docs/unattended-prompt.md`, and the operator's page `docs/unattended-run.md`; `python3 scripts/unattended-preflight.py` must print no FAIL first. After a Windows `npm ci`, run `python3 tools/wsl-native.py` in WSL again (the preflight's `linux-binaries` check names it). A run never restarts itself.
+**Unattended runs** (Conclave-SDK `unattended` kit, imported 2026-11-15) start `process-plan` in a tmux session in WSL on this checkout (`/mnt/d/Gemail`): `python3 scripts/unattended-run.py start [--agent claude|agy] | status | attach | stop`, or the `Gemail Claude campaign` and `Gemail Carbon campaign` desktop shortcuts (one per runner in the profile; only one run is live at a time). Carbon loads its native skills from `.agents/skills/` and is held by the same guard through `.agents/hooks.json`; where a skill names `$CLAUDE_CODE_SESSION_ID`, `CronCreate`, `CronList`, or `CronDelete`, Carbon uses `$ANTIGRAVITY_CONVERSATION_ID` and its `schedule` tool (see `process-plan`, "Running under Carbon"). The profile is `.conclave/unattended.json`, the seed prompt `docs/unattended-prompt.md`, and the operator's page `docs/unattended-run.md`; `python3 scripts/unattended-preflight.py` must print no FAIL first. After a Windows `npm ci`, run `python3 tools/wsl-native.py` in WSL again (the preflight's `linux-binaries` check names it). A run never restarts itself.
 
 ## What counts as proof
 

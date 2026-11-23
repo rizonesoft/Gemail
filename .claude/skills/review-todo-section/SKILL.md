@@ -7,7 +7,7 @@ description: Quality-gate a just-implemented TODO section -- self-review, indepe
 
 The gate between "code exists" and "the row says `[x]`". Nothing else may flip that row.
 
-**Review is mandatory.** A `Verified:` stamp whose `Review:` line does not record real review work, with a committed findings file, is not a valid stamp. Self-review stays in-session, but the lens verdicts come from the headless panel below, whose every round runs a slot from `.conclave/panel.toml`: GPT runs every round and governs the sign-off, because Claude Code is the only writer and no slot shares the writer's family; there is no fallback family (operator decision 2026-09-25 removed the Grok fallbacks), so a failed GPT round waits for the operator, and the writer's family never reviews. Never from the implementing session alone: and the findings file is what makes that honest.
+**Review is mandatory.** A `Verified:` stamp whose `Review:` line does not record real review work, with a committed findings file, is not a valid stamp. Self-review stays in-session, but the lens verdicts come from the headless panel below, whose every round runs a slot from `.conclave/panel.toml`: GPT runs every round and governs the sign-off, because Claude Code and Antigravity are the writers and no slot shares either writer's family; there is no fallback family (operator decision 2026-09-25 removed the Grok fallbacks), so a failed GPT round waits for the operator, and neither writer's family ever reviews. Never from the implementing session alone: and the findings file is what makes that honest.
 
 ## Use this skill when
 
