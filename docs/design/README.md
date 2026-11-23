@@ -40,4 +40,4 @@ These hold for every surface and every change, and a section, a review, or a cam
 
 ## The plan side
 
-Every `todo/` section that builds or changes a surface carries a `**Design:**` line citing its mockup anchors and a conformance item (the template is in `.claude/skills/create-todo/todo-template.md`). `D03 T04` adopts the design in code (tokens, icons, the pane frame, the ribbon icons) and empties the baseline.
+Every `todo/` section that builds or changes a surface carries a `**Design:**` line citing its mockup anchors and a conformance item (the template is in `.claude/skills/create-todo/todo-template.md` and `.agents/skills/create-todo/todo-template.md`). `D03 T04` adopts the design in code (tokens, icons, the pane frame, the ribbon icons) and empties the baseline.
