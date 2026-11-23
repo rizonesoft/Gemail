@@ -10767,7 +10767,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                         if _rx.search(_txt):
                             _bad_inst.append(f"{_rel}: {_label}")
                     if _is_agents:
-                        for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID"):
+                        for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID", ".claude/settings.json"):
                             if _cl_only in _txt:
                                 _bad_inst.append(f"{_rel}: {_cl_only}")
                     if _p.name == "skill-layout-checklist.md":
@@ -10787,7 +10787,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             ):
                 _ag_f = _live_agents / _shared_rel
                 _cl_f = _live_claude / _shared_rel
-                if _ag_f.is_file() and _cl_f.is_file() and _ag_f.read_text(encoding="utf-8") != _cl_f.read_text(encoding="utf-8"):
+                if _ag_f.is_file() and _cl_f.is_file() and _ag_f.read_bytes() != _cl_f.read_bytes():
                     _bad_inst.append(f"drift between .agents/skills/{_shared_rel} and .claude/skills/{_shared_rel}")
             for _doc in (REPO / "AGENTS.md", REPO / "GEMINI.md", REPO / "todo" / "README.md", REPO / "docs" / "design" / "README.md"):
                 if _doc.is_file():

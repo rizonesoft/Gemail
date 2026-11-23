@@ -13,7 +13,7 @@ When `CONCLAVE_UNATTENDED_RUN=1` is set you are the run, working the plan with `
 
 - Never stop the run, and never start another: only the operator starts or stops a run.
 - Never ask the operator a question: decide, record the decision in the run file, and carry on.
-- Keep the run guard as `process-plan` says; this agent's Stop hook is `.claude/settings.json`, and it holds the turn while the run is open.
+- Keep the run guard as `process-plan` says; this agent's Stop hook is `.agents/hooks.json`, and it holds the turn while the run is open.
 
 ## Outside a run
 
