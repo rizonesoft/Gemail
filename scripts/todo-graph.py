@@ -10781,13 +10781,21 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                                 _bad_inst.append(f"{_rel}:{_ln}: Antigravity section cites .claude/skills")
                             if "codex" in _sec and (".agents/skills" in _line or ".claude/skills" in _line):
                                 _bad_inst.append(f"{_rel}:{_ln}: Codex section cites wrong skills dir")
+            if _live_claude.is_dir():
+                for _cl_p in sorted(_live_claude.rglob("*")):
+                    if _cl_p.is_file():
+                        _rel_sk = _cl_p.relative_to(_live_claude)
+                        if not (_live_agents / _rel_sk).is_file():
+                            _bad_inst.append(f"missing native skill resource: .agents/skills/{_rel_sk.as_posix()}")
             for _shared_rel in (
                 "authoring-skills/SKILL.md",
                 "authoring-skills/references/skill-layout-checklist.md",
             ):
                 _ag_f = _live_agents / _shared_rel
                 _cl_f = _live_claude / _shared_rel
-                if _ag_f.is_file() and _cl_f.is_file() and _ag_f.read_bytes() != _cl_f.read_bytes():
+                if not _ag_f.is_file() or not _cl_f.is_file():
+                    _bad_inst.append(f"missing shared authoring file: {_shared_rel}")
+                elif _ag_f.read_bytes() != _cl_f.read_bytes():
                     _bad_inst.append(f"drift between .agents/skills/{_shared_rel} and .claude/skills/{_shared_rel}")
             for _doc in (REPO / "AGENTS.md", REPO / "GEMINI.md", REPO / "todo" / "README.md", REPO / "docs" / "design" / "README.md"):
                 if _doc.is_file():
