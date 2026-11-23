@@ -10704,6 +10704,35 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             TODO_DIR, PLAN = saved_d
             __import__("shutil").rmtree(droot, ignore_errors=True)
 
+        # --- native .agents/skills citation validation (D00 T03 §4) ----------
+        _saved_sk = SKILLS_DIR
+        _sk_root = Path(tempfile.mkdtemp(prefix="todo-graph-agents-skills-"))
+        try:
+            (_sk_root / ".claude" / "skills" / "demo").mkdir(parents=True)
+            (_sk_root / ".claude" / "skills" / "demo" / "SKILL.md").write_text(
+                "---\nname: demo\n---\nClean Claude skill.\n", encoding="utf-8")
+            (_sk_root / ".agents" / "skills" / "demo").mkdir(parents=True)
+            (_sk_root / ".agents" / "skills" / "demo" / "SKILL.md").write_text(
+                "---\nname: demo\n---\nBroken ref D99 T99 §99.\n", encoding="utf-8")
+            SKILLS_DIR = _sk_root / ".claude" / "skills"
+            _sk_buf = _bio.StringIO()
+            with _bctx.redirect_stdout(_sk_buf):
+                _sk_rc = cmd_validate(argparse.Namespace())
+            _sk_out = _sk_buf.getvalue()
+            check("agents skills: dead ref in .agents/skills fails validate",
+                  (_sk_rc != 0 and ".agents" in _sk_out and "D99 T99 §99" in _sk_out), True)
+            (_sk_root / ".agents" / "skills" / "demo" / "SKILL.md").write_text(
+                "---\nname: demo\n---\nClean Antigravity skill.\n", encoding="utf-8")
+            _sk_buf2 = _bio.StringIO()
+            with _bctx.redirect_stdout(_sk_buf2):
+                cmd_validate(argparse.Namespace())
+            _sk_out2 = _sk_buf2.getvalue()
+            check("agents skills: clean .agents/skills emits no skill-citation fatal",
+                  (".agents" in _sk_out2 or "D99 T99 §99" in _sk_out2), False)
+        finally:
+            SKILLS_DIR = _saved_sk
+            __import__("shutil").rmtree(_sk_root, ignore_errors=True)
+
     finally:
         TODO_DIR, PLAN, SKILLS_DIR = saved_todo_dir, saved_plan, saved_skills
         tmp.cleanup()

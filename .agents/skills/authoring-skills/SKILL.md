@@ -9,13 +9,13 @@ Follow `docs/agent-skills-and-rules-structure.md` before creating or moving skil
 
 ## Required Pattern
 
-1. Put Antigravity-facing skill content under `.agents/skills/<skill-name>/`, Claude-facing skill content under `.agents/skills/<skill-name>/`, and Codex-facing skill content under `.codex/skills/<skill-name>/`.
+1. Put Antigravity-facing skill content under `.agents/skills/<skill-name>/`, Claude-facing skill content under `.claude/skills/<skill-name>/`, and Codex-facing skill content under `.codex/skills/<skill-name>/`.
 2. Put required instructions in `SKILL.md`.
 3. Name skills for the capability, not the project namespace. Prefer gerunds or clear noun phrases such as `authoring-skills` or `local-tool-safety`; keep project-specific scope in the description and instructions.
 4. Put long checklists, conventions, and detailed docs in `references/`.
 5. Put helper scripts in `scripts/` and templates/resources in `assets/`.
 6. Do not put OpenAI/Codex-specific `agents/openai.yaml` inside `.agents/skills` or `.claude/skills`.
-7. Keep `.agents/skills/<skill-name>/`, `.agents/skills/<skill-name>/`, and `.codex/skills/<skill-name>/` as real files and directories, never symlinks.
+7. Keep `.agents/skills/<skill-name>/`, `.claude/skills/<skill-name>/`, and `.codex/skills/<skill-name>/` as real files and directories, never symlinks.
 8. Keep `agents/openai.yaml` as a real file in `.codex/skills/<skill-name>/agents/openai.yaml` when needed.
 9. When other projects should start from the skill too, copy it into the matching Conclave-SDK kit's `templates/` by hand; projects never update from the SDK, so this project's copy stays its own.
 10. Use `.codex/rules/*.rules` for Codex Starlark command execution policies and `.agents/rules/`, `.claude/rules/`, `.codex/rules/` for agent-scoped rules.
