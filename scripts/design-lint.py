@@ -239,7 +239,7 @@ def check_todo(root: Path) -> list[str]:
             items = [l for l in lines[start:end] if re.match(r"^\s*- \[[ x]\] ", l)]
             if not any("docs/design/mockup" in l and "design-lint" in l for l in items):
                 out.append(f"todo: {where}: the section has no mockup conformance item (a checklist item citing "
-                           "docs/design/mockup and scripts/design-lint.py; template in .claude/skills/create-todo/todo-template.md)")
+                           "docs/design/mockup and scripts/design-lint.py; template in .claude/skills/create-todo/todo-template.md or .agents/skills/create-todo/todo-template.md)")
             if not refs:
                 out.append(f"todo: {where}: the Design line cites no docs/design/mockup.md#<anchor>; "
                            "every surface builds to the approved mockup (docs/design/mockup.md)")

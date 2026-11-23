@@ -2210,8 +2210,15 @@ def validate(graph, _args) -> int:
     if todos:
         origin = todos[0]
         skills_dir = getattr(graph, "SKILLS_DIR", graph.REPO / ".claude" / "skills")
-        if skills_dir.is_dir():
-            for path in sorted(skills_dir.glob("*/SKILL.md")):
+        skills_dirs = [skills_dir]
+        if skills_dir.parent.name == ".claude":
+            agents_skills_dir = skills_dir.parent.parent / ".agents" / "skills"
+            if agents_skills_dir != skills_dir:
+                skills_dirs.append(agents_skills_dir)
+        for sdir in skills_dirs:
+            if not sdir.is_dir():
+                continue
+            for path in sorted(sdir.glob("*/SKILL.md")):
                 try:
                     text = path.read_text(encoding="utf-8")
                 except OSError:
