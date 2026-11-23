@@ -10763,10 +10763,13 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                 if _doc.is_file():
                     _rel = _doc.relative_to(REPO).as_posix()
                     for _ln, _line in enumerate(_doc.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                        if "skills.json" in _line:
-                            _bad_inst.append(f"{_rel}:{_ln}: skills.json")
+                        for _pat in _inst_pats:
+                            if _pat in _line:
+                                _bad_inst.append(f"{_rel}:{_ln}: {_pat}")
                         if ".claude/skills" in _line and ".agents/skills" not in _line and "ignored by Antigravity" not in _line:
                             _bad_inst.append(f"{_rel}:{_ln}: unpaired .claude/skills")
+                        if ("CronList" in _line or "CronDelete" in _line) and ("Carbon" in _line or "Antigravity" in _line) and "manage_task" not in _line:
+                            _bad_inst.append(f"{_rel}:{_ln}: Carbon heartbeat missing manage_task")
             check("agents skills: no contradictory active instructions in repo", _bad_inst, [])
 
     finally:
