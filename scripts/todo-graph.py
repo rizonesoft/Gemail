@@ -10733,6 +10733,32 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             SKILLS_DIR = _saved_sk
             __import__("shutil").rmtree(_sk_root, ignore_errors=True)
 
+        # --- active native-instruction consistency regression (D00 T03 §4) ---
+        _live_agents = REPO / ".agents" / "skills"
+        if _live_agents.is_dir():
+            _bad_inst: list[str] = []
+            _inst_pats = (
+                "skills.json",
+                "Claude-facing skill content under `.agents/skills/",
+                "Claude Skill (.agents/skills/)",
+                "Claude Code is the only runner",
+                "wherever this skill says `schedule`, `manage_task",
+            )
+            for _p in sorted(_live_agents.rglob("*.md")):
+                _txt = _p.read_text(encoding="utf-8", errors="replace")
+                for _pat in _inst_pats:
+                    if _pat in _txt:
+                        _bad_inst.append(f"{_p.relative_to(REPO).as_posix()}: {_pat}")
+                for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID"):
+                    if _cl_only in _txt:
+                        _bad_inst.append(f"{_p.relative_to(REPO).as_posix()}: {_cl_only}")
+            for _doc in (REPO / "AGENTS.md", REPO / "GEMINI.md", REPO / "todo" / "README.md"):
+                if _doc.is_file():
+                    _txt = _doc.read_text(encoding="utf-8", errors="replace")
+                    if "skills.json" in _txt:
+                        _bad_inst.append(f"{_doc.relative_to(REPO).as_posix()}: skills.json")
+            check("agents skills: no contradictory active instructions in repo", _bad_inst, [])
+
     finally:
         TODO_DIR, PLAN, SKILLS_DIR = saved_todo_dir, saved_plan, saved_skills
         tmp.cleanup()
