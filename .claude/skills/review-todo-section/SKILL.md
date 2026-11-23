@@ -315,3 +315,7 @@ On an already-`[x]` section: run steps 1-6 against the section's own candidate. 
 - Do not stamp a frozen behavior that moved without approval.
 - Do not flip a row this review did not earn.
 - Do not review the working tree when the candidate is a commit. Name the hashes.
+
+## Surface and design-contract checks
+
+On a `Surface: yes` section or any section that changed a file under the pin's `[[schedule.conditional]]` design paths (whatever `Surface` says), read `.agents/rules/design-contract.md` (or `.claude/rules/design-contract.md`, else `AGENTS.md`), confirm both checks it names (static lint and rendered check) ran and their outputs are quoted in the commit body.

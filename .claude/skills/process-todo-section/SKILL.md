@@ -262,3 +262,7 @@ Tell the user plainly: what was built, what the checkpoint proved (quoted), what
 - Do not end with the plan unsynced.
 - Do not stamp before the independent review has run, or without recording that it could not.
 - Do not discard a review finding silently. Fix it, refute it in the stamp, or file it.
+
+## Surface sections and design contract
+
+On a `Surface: yes` section or any section that changed a file under the pin's `[[schedule.conditional]]` design paths (whatever `Surface` says), read `.agents/rules/design-contract.md` (or `.claude/rules/design-contract.md`, else `AGENTS.md`), run both checks it names (static lint and rendered check) before committing, and quote both outputs in the commit body.
