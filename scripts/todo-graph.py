@@ -10759,6 +10759,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                 r"wherever\s+this\s+skill\s+says\s+`(?:CronCreate|schedule)`",
                 re.I,
             )),
+            ("shell-var-conversation-id", re.compile(r"ANTIGRAVITY_CONVERSATION_ID")),
         )
         for _sroot, _is_agents in ((_live_agents, True), (_live_claude, False)):
             if not _sroot.is_dir():
