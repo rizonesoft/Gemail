@@ -10736,79 +10736,82 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
         # --- active native-instruction consistency regression (D00 T03 §4) ---
         _live_agents = REPO / ".agents" / "skills"
         _live_claude = REPO / ".claude" / "skills"
-        if _live_agents.is_dir():
-            _bad_inst: list[str] = []
-            _inst_res = (
-                ("skills.json", re.compile(r"skills\.json", re.I)),
-                ("single-writer-claim", re.compile(
-                    r"Claude(?:\s+Code)?\s+is\s+(?:the\s+|this\s+repository['’]s\s+)?(?:only|sole)\s+(?:writer|runner|agent\s+kit)",
-                    re.I,
-                )),
-                ("sole-writer-claim", re.compile(
-                    r"\bsole\s+(?:writer|runner)\b|\bonly\s+agent\s+kit\b|\bmirrors\s+were\s+removed\b",
-                    re.I,
-                )),
-                ("mangled-claude-dest", re.compile(
-                    r"Claude-facing\s+skill\s+content\s+under\s+`?\.agents/skills/|Claude\s+Skill\s*\(`?\.agents/skills/",
-                    re.I,
-                )),
-                ("mangled-heartbeat-map", re.compile(
-                    r"wherever\s+this\s+skill\s+says\s+`(?:CronCreate|schedule)`",
-                    re.I,
-                )),
-            )
-            for _sroot, _is_agents in ((_live_agents, True), (_live_claude, False)):
-                if not _sroot.is_dir():
-                    continue
-                for _p in sorted(_sroot.rglob("*.md")):
-                    _txt = _p.read_text(encoding="utf-8", errors="replace")
-                    _rel = _p.relative_to(REPO).as_posix()
+        _bad_inst: list[str] = []
+        if not _live_agents.is_dir():
+            _bad_inst.append("missing native skills directory: .agents/skills")
+        if not _live_claude.is_dir():
+            _bad_inst.append("missing Claude skills directory: .claude/skills")
+        _inst_res = (
+            ("skills.json", re.compile(r"skills\.json", re.I)),
+            ("single-writer-claim", re.compile(
+                r"Claude(?:\s+Code)?\s+is\s+(?:the\s+|this\s+repository['’]s\s+)?(?:only|sole)\s+(?:writer|runner|agent\s+kit)",
+                re.I,
+            )),
+            ("sole-writer-claim", re.compile(
+                r"\bsole\s+(?:writer|runner)\b|\bonly\s+agent\s+kit\b|\bmirrors\s+were\s+removed\b",
+                re.I,
+            )),
+            ("mangled-claude-dest", re.compile(
+                r"Claude-facing\s+skill\s+content\s+under\s+`?\.agents/skills/|Claude\s+Skill\s*\(`?\.agents/skills/",
+                re.I,
+            )),
+            ("mangled-heartbeat-map", re.compile(
+                r"wherever\s+this\s+skill\s+says\s+`(?:CronCreate|schedule)`",
+                re.I,
+            )),
+        )
+        for _sroot, _is_agents in ((_live_agents, True), (_live_claude, False)):
+            if not _sroot.is_dir():
+                continue
+            for _p in sorted(_sroot.rglob("*.md")):
+                _txt = _p.read_text(encoding="utf-8", errors="replace")
+                _rel = _p.relative_to(REPO).as_posix()
+                for _label, _rx in _inst_res:
+                    if _rx.search(_txt):
+                        _bad_inst.append(f"{_rel}: {_label}")
+                if _is_agents:
+                    for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID", ".claude/settings.json"):
+                        if _cl_only in _txt:
+                            _bad_inst.append(f"{_rel}: {_cl_only}")
+                if _p.name == "skill-layout-checklist.md":
+                    _sec = ""
+                    for _ln, _line in enumerate(_txt.splitlines(), 1):
+                        if _line.startswith("## "):
+                            _sec = _line.lower()
+                        if "claude" in _sec and ".agents/skills" in _line:
+                            _bad_inst.append(f"{_rel}:{_ln}: Claude section cites .agents/skills")
+                        if "antigravity" in _sec and ".claude/skills" in _line:
+                            _bad_inst.append(f"{_rel}:{_ln}: Antigravity section cites .claude/skills")
+                        if "codex" in _sec and (".agents/skills" in _line or ".claude/skills" in _line):
+                            _bad_inst.append(f"{_rel}:{_ln}: Codex section cites wrong skills dir")
+        if _live_claude.is_dir():
+            for _cl_p in sorted(_live_claude.rglob("*")):
+                if _cl_p.is_file():
+                    _rel_sk = _cl_p.relative_to(_live_claude)
+                    if not (_live_agents / _rel_sk).is_file():
+                        _bad_inst.append(f"missing native skill resource: .agents/skills/{_rel_sk.as_posix()}")
+        for _shared_rel in (
+            "authoring-skills/SKILL.md",
+            "authoring-skills/references/skill-layout-checklist.md",
+        ):
+            _ag_f = _live_agents / _shared_rel
+            _cl_f = _live_claude / _shared_rel
+            if not _ag_f.is_file() or not _cl_f.is_file():
+                _bad_inst.append(f"missing shared authoring file: {_shared_rel}")
+            elif _ag_f.read_bytes() != _cl_f.read_bytes():
+                _bad_inst.append(f"drift between .agents/skills/{_shared_rel} and .claude/skills/{_shared_rel}")
+        for _doc in (REPO / "AGENTS.md", REPO / "GEMINI.md", REPO / "todo" / "README.md", REPO / "docs" / "design" / "README.md"):
+            if _doc.is_file():
+                _rel = _doc.relative_to(REPO).as_posix()
+                for _ln, _line in enumerate(_doc.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                     for _label, _rx in _inst_res:
-                        if _rx.search(_txt):
-                            _bad_inst.append(f"{_rel}: {_label}")
-                    if _is_agents:
-                        for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID", ".claude/settings.json"):
-                            if _cl_only in _txt:
-                                _bad_inst.append(f"{_rel}: {_cl_only}")
-                    if _p.name == "skill-layout-checklist.md":
-                        _sec = ""
-                        for _ln, _line in enumerate(_txt.splitlines(), 1):
-                            if _line.startswith("## "):
-                                _sec = _line.lower()
-                            if "claude" in _sec and ".agents/skills" in _line:
-                                _bad_inst.append(f"{_rel}:{_ln}: Claude section cites .agents/skills")
-                            if "antigravity" in _sec and ".claude/skills" in _line:
-                                _bad_inst.append(f"{_rel}:{_ln}: Antigravity section cites .claude/skills")
-                            if "codex" in _sec and (".agents/skills" in _line or ".claude/skills" in _line):
-                                _bad_inst.append(f"{_rel}:{_ln}: Codex section cites wrong skills dir")
-            if _live_claude.is_dir():
-                for _cl_p in sorted(_live_claude.rglob("*")):
-                    if _cl_p.is_file():
-                        _rel_sk = _cl_p.relative_to(_live_claude)
-                        if not (_live_agents / _rel_sk).is_file():
-                            _bad_inst.append(f"missing native skill resource: .agents/skills/{_rel_sk.as_posix()}")
-            for _shared_rel in (
-                "authoring-skills/SKILL.md",
-                "authoring-skills/references/skill-layout-checklist.md",
-            ):
-                _ag_f = _live_agents / _shared_rel
-                _cl_f = _live_claude / _shared_rel
-                if not _ag_f.is_file() or not _cl_f.is_file():
-                    _bad_inst.append(f"missing shared authoring file: {_shared_rel}")
-                elif _ag_f.read_bytes() != _cl_f.read_bytes():
-                    _bad_inst.append(f"drift between .agents/skills/{_shared_rel} and .claude/skills/{_shared_rel}")
-            for _doc in (REPO / "AGENTS.md", REPO / "GEMINI.md", REPO / "todo" / "README.md", REPO / "docs" / "design" / "README.md"):
-                if _doc.is_file():
-                    _rel = _doc.relative_to(REPO).as_posix()
-                    for _ln, _line in enumerate(_doc.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                        for _label, _rx in _inst_res:
-                            if _rx.search(_line):
-                                _bad_inst.append(f"{_rel}:{_ln}: {_label}")
-                        if ".claude/skills" in _line and ".agents/skills" not in _line and "ignored by Antigravity" not in _line:
-                            _bad_inst.append(f"{_rel}:{_ln}: unpaired .claude/skills")
-                        if ("CronList" in _line or "CronDelete" in _line) and ("Carbon" in _line or "Antigravity" in _line) and "manage_task" not in _line:
-                            _bad_inst.append(f"{_rel}:{_ln}: Carbon heartbeat missing manage_task")
-            check("agents skills: no contradictory active instructions in repo", _bad_inst, [])
+                        if _rx.search(_line):
+                            _bad_inst.append(f"{_rel}:{_ln}: {_label}")
+                    if ".claude/skills" in _line and ".agents/skills" not in _line and "ignored by Antigravity" not in _line:
+                        _bad_inst.append(f"{_rel}:{_ln}: unpaired .claude/skills")
+                    if ("CronList" in _line or "CronDelete" in _line) and ("Carbon" in _line or "Antigravity" in _line) and "manage_task" not in _line:
+                        _bad_inst.append(f"{_rel}:{_ln}: Carbon heartbeat missing manage_task")
+        check("agents skills: no contradictory active instructions in repo", _bad_inst, [])
 
     finally:
         TODO_DIR, PLAN, SKILLS_DIR = saved_todo_dir, saved_plan, saved_skills
