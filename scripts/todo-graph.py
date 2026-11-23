@@ -10738,13 +10738,24 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
         _live_claude = REPO / ".claude" / "skills"
         if _live_agents.is_dir():
             _bad_inst: list[str] = []
-            _inst_pats = (
-                "skills.json",
-                "Claude-facing skill content under `.agents/skills/",
-                "Claude Skill (.agents/skills/)",
-                "Claude Code is the only runner",
-                "wherever this skill says `schedule`, `manage_task",
-                "wherever this skill says `CronCreate`, `CronList`, or `CronDelete`",
+            _inst_res = (
+                ("skills.json", re.compile(r"skills\.json", re.I)),
+                ("single-writer-claim", re.compile(
+                    r"Claude(?:\s+Code)?\s+is\s+(?:the\s+|this\s+repository['’]s\s+)?(?:only|sole)\s+(?:writer|runner|agent\s+kit)",
+                    re.I,
+                )),
+                ("sole-writer-claim", re.compile(
+                    r"\bsole\s+(?:writer|runner)\b|\bonly\s+agent\s+kit\b|\bmirrors\s+were\s+removed\b",
+                    re.I,
+                )),
+                ("mangled-claude-dest", re.compile(
+                    r"Claude-facing\s+skill\s+content\s+under\s+`?\.agents/skills/|Claude\s+Skill\s*\(`?\.agents/skills/",
+                    re.I,
+                )),
+                ("mangled-heartbeat-map", re.compile(
+                    r"wherever\s+this\s+skill\s+says\s+`(?:CronCreate|schedule)`",
+                    re.I,
+                )),
             )
             for _sroot, _is_agents in ((_live_agents, True), (_live_claude, False)):
                 if not _sroot.is_dir():
@@ -10752,9 +10763,9 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                 for _p in sorted(_sroot.rglob("*.md")):
                     _txt = _p.read_text(encoding="utf-8", errors="replace")
                     _rel = _p.relative_to(REPO).as_posix()
-                    for _pat in _inst_pats:
-                        if _pat in _txt:
-                            _bad_inst.append(f"{_rel}: {_pat}")
+                    for _label, _rx in _inst_res:
+                        if _rx.search(_txt):
+                            _bad_inst.append(f"{_rel}: {_label}")
                     if _is_agents:
                         for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID"):
                             if _cl_only in _txt:
@@ -10763,9 +10774,9 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                 if _doc.is_file():
                     _rel = _doc.relative_to(REPO).as_posix()
                     for _ln, _line in enumerate(_doc.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                        for _pat in _inst_pats:
-                            if _pat in _line:
-                                _bad_inst.append(f"{_rel}:{_ln}: {_pat}")
+                        for _label, _rx in _inst_res:
+                            if _rx.search(_line):
+                                _bad_inst.append(f"{_rel}:{_ln}: {_label}")
                         if ".claude/skills" in _line and ".agents/skills" not in _line and "ignored by Antigravity" not in _line:
                             _bad_inst.append(f"{_rel}:{_ln}: unpaired .claude/skills")
                         if ("CronList" in _line or "CronDelete" in _line) and ("Carbon" in _line or "Antigravity" in _line) and "manage_task" not in _line:
