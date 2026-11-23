@@ -10770,6 +10770,25 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                         for _cl_only in ("CronCreate", "CronList", "CronDelete", "CLAUDE_CODE_SESSION_ID"):
                             if _cl_only in _txt:
                                 _bad_inst.append(f"{_rel}: {_cl_only}")
+                    if _p.name == "skill-layout-checklist.md":
+                        _sec = ""
+                        for _ln, _line in enumerate(_txt.splitlines(), 1):
+                            if _line.startswith("## "):
+                                _sec = _line.lower()
+                            if "claude" in _sec and ".agents/skills" in _line:
+                                _bad_inst.append(f"{_rel}:{_ln}: Claude section cites .agents/skills")
+                            if "antigravity" in _sec and ".claude/skills" in _line:
+                                _bad_inst.append(f"{_rel}:{_ln}: Antigravity section cites .claude/skills")
+                            if "codex" in _sec and (".agents/skills" in _line or ".claude/skills" in _line):
+                                _bad_inst.append(f"{_rel}:{_ln}: Codex section cites wrong skills dir")
+            for _shared_rel in (
+                "authoring-skills/SKILL.md",
+                "authoring-skills/references/skill-layout-checklist.md",
+            ):
+                _ag_f = _live_agents / _shared_rel
+                _cl_f = _live_claude / _shared_rel
+                if _ag_f.is_file() and _cl_f.is_file() and _ag_f.read_text(encoding="utf-8") != _cl_f.read_text(encoding="utf-8"):
+                    _bad_inst.append(f"drift between .agents/skills/{_shared_rel} and .claude/skills/{_shared_rel}")
             for _doc in (REPO / "AGENTS.md", REPO / "GEMINI.md", REPO / "todo" / "README.md", REPO / "docs" / "design" / "README.md"):
                 if _doc.is_file():
                     _rel = _doc.relative_to(REPO).as_posix()
