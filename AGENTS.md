@@ -27,7 +27,7 @@ Agent instructions for this repository. Human orientation lives in `README.md`. 
 | `docs/user/`, `docs/dev/` | The user guide and developer documentation |
 | `docs/reviews/` | Per-section review findings, attestations, the derived findings ledger, run records |
 | `docs/phase-runs/` | One findings file per phase run, written as the run goes |
-| `docs/captures/taskpane/` | Committed captures of rendered surfaces, the visual reference for review |
+| `docs/captures/taskpane/` | Committed captures of rendered surfaces (planned, `D05 T01 §7`) |
 | `.claude/` | Claude Code's native skills (`skills/`), subagents (`agents/`), rules (`rules/`), and settings (the campaign Stop hook) |
 | `.agents/` | Antigravity's native skills (`skills/`), always-on rules (`rules/`), and `hooks.json` (the campaign Stop hook) |
 | `.conclave/` | `panel.toml` (the review panel wiring: writer, model registry, and every review slot), `unattended.json` (the unattended run profile), `toolchain-web.json` (the Node pins), and `kits.json` (what the Conclave-SDK kits installed) |
@@ -152,3 +152,5 @@ Use trunk-based `main` for routine work and concise imperative commits. Never by
 ## Credentials
 
 Credentials never enter tracked files, arguments, logs, or handoff prose. The developer's OpenRouter key for the live smoke lives in `.env` (gitignored) as `OPENROUTER_API_KEY`; a user's key lives only in their Outlook client.
+
+- **Design contract rule:** always read `.agents/rules/design-contract.md` (mirrored at `.claude/rules/design-contract.md`) before UI edits, and run `python scripts/design-lint.py` before committing.

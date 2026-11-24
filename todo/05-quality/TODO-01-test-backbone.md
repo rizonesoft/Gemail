@@ -53,6 +53,7 @@ depends_on: []
 |   4   |   §4    | Feature module tests                      | §2, D02 T02 §2      |  [ ]   |
 |   5   |   §5    | Ribbon command tests                      | §2, D02 T02 §2      |  [ ]   |
 |   6   |   §6    | Coverage ratchet in CI                    | §4, §5, D00 T02 §4  |  [ ]   |
+|   7   |   §7    | Built taskpane rendered check command     | §1                  |  [ ]   |
 
 ---
 
@@ -124,6 +125,17 @@ Coverage is a ratchet, not a target: it is set to what the suite measures once �
 - [ ] Commit: `"test: coverage ratchet at the measured floor, enforced in CI"`
 
 **Test checkpoint:** `npm run test:coverage` exits `0`; deleting `src/services/outlook.test.ts` in a scratch copy makes it exit non-zero naming the global threshold; the `build` run for the commit is `success` with the coverage step executed. Cheaper substitute that fails: a coverage report with no threshold, which the scratch deletion does not fail.
+
+## 7. Built Taskpane Rendered Check Command
+
+`tools/design/render-mockup.mjs` renders static design artboards under `docs/design/mockup/`, not the compiled webpack taskpane bundle (`dist/taskpane.html`). This section adds a repeatable headless browser render command for the built add-in taskpane so surface reviews verify the real DOM and computed tokens.
+
+- [ ] Add `tools/design/render-taskpane.mjs` that serves the built `dist/` bundle on loopback, opens `taskpane.html` in headless Chromium with the Office mock (`src/test/office-mock.ts`), and saves PNG captures of idle, drafting, and error states to `build/renders/`. Done when: `node tools/design/render-taskpane.mjs` exits 0 and writes PNGs under `build/renders/`. Cheaper substitute: running `tools/design/render-mockup.mjs`, which renders static mockups instead of `dist/`.
+- [ ] Fail `tools/design/render-taskpane.mjs` on uncaught page errors, console errors, or missing `dist/taskpane.html`. Done when: running against an absent `dist/` exits non-zero.
+- [ ] Update `.agents/rules/design-contract.md` and `.claude/rules/design-contract.md` Rendered check section to cite `node tools/design/render-taskpane.mjs`. Done when: both files are byte-equal and under 40 lines.
+- [ ] Commit: `"design: built taskpane rendered check command"`
+
+**Test checkpoint:** `node tools/design/render-taskpane.mjs` exits 0 with built-app PNGs under `build/renders/`, and exits non-zero when `dist/taskpane.html` is absent. Cheaper substitute that fails: capturing `docs/design/mockup/` HTML instead of the built webpack output.
 
 ## Verification
 
