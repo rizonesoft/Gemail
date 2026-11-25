@@ -2,7 +2,7 @@
 
 The order to run every section in, from today (a dead published add-in on Google Gemini, freshly moved from WSL to Windows) to Gemail 2.0.0 on OpenRouter, proven on a clean Outlook profile.
 
-> **Progress:** **0 of 124 sections complete (0%).** 125 sections (0 discovered); backlog 9 of 500. Derived from the Implementation Order tables by `python scripts/todo-graph.py plan --sync` -- never edited by hand.
+> **Progress:** **0 of 125 sections complete (0%).** 125 sections (0 discovered); backlog 9 of 500. Derived from the Implementation Order tables by `python scripts/todo-graph.py plan --sync` -- never edited by hand.
 
 Seeded 2026-09-27 from the operator's decisions recorded in [`../AGENTS.md`](../AGENTS.md), the code inventory of the imported 1.3.2 tree, and every open item of the retired root `TODO.md`.
 
@@ -203,14 +203,15 @@ Hardening runs after the architecture settles so the CSP, the escaper, and the k
 
 Coverage is ratcheted and the pane meets WCAG 2.1 AA before new features add surface.
 
-|  ✔  | Section      | Deliverable                       | Items |
-| :-: | ------------ | --------------------------------- | :---: |
-| [ ] | `D05 T01 §6` | Coverage ratchet in CI            |   4   |
-| [ ] | `D05 T02 §1` | A name for every control          |   7   |
-| [ ] | `D05 T02 §2` | Tab bar semantics and arrow keys  |   7   |
-| [ ] | `D05 T02 §3` | Live regions and focus management |   7   |
-| [ ] | `D05 T02 §4` | Reduced motion and a skip link    |   6   |
-| [ ] | `D05 T02 §5` | Contrast check for the tokens     |   5   |
+|  ✔  | Section      | Deliverable                           | Items |
+| :-: | ------------ | ------------------------------------- | :---: |
+| [ ] | `D05 T01 §6` | Coverage ratchet in CI                |   4   |
+| [ ] | `D05 T01 §7` | Built Taskpane Rendered Check Command |   4   |
+| [ ] | `D05 T02 §1` | A name for every control              |   7   |
+| [ ] | `D05 T02 §2` | Tab bar semantics and arrow keys      |   7   |
+| [ ] | `D05 T02 §3` | Live regions and focus management     |   7   |
+| [ ] | `D05 T02 §4` | Reduced motion and a skip link        |   6   |
+| [ ] | `D05 T02 §5` | Contrast check for the tokens         |   5   |
 
 ### Phase 9 -- Features
 
