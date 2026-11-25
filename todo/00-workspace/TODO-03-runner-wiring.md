@@ -48,6 +48,7 @@ depends_on: []
 |   2   |   §2    | Prove the review panel end to end    | --             |  [ ]   |
 |   3   |   §3    | Raise the claims coverage floor      | --             |  [ ]   |
 |   4   |   §4    | First push read back green           | §1, D00 T02 §4 |  [ ]   |
+|   5   |   §5    | Three-pass pin and stamp/validate lens gate | §1, §2 |  [ ]   |
 
 ---
 
@@ -114,6 +115,26 @@ Two workflows guard `main` once `D00 T02 §4` lands: `plan-gates` (`.github/work
 - [ ] Commit: `"workspace: record the first green CI runs"`
 
 **Test checkpoint:** `gh run list --workflow plan.yml --limit 1 --json conclusion,headSha` and `gh run list --workflow build.yml --limit 1 --json conclusion,headSha` both return `success` with `headSha` equal to `git rev-parse HEAD` at the pushed commit, and `docs/dev/ci.md` cites both run URLs. Cheaper substitute that fails: a local `pwsh scripts/check-all.ps1`, which proves this machine and not the runner, and cannot show the campaign-guard job on `windows-2025`.
+
+## 5. Three-Pass Pin and Stamp/Validate Lens Gate
+
+**Filed 2026-11-25** from `Conclave-SDK` `D00 T03 §12`. Gemail's custom `scripts/todo-graph.py` has no `stamp` subcommand and its `validate` check does not replay a pin's lens schedule over a section's changed files, so a writer following `.claude/skills/review-todo-section/SKILL.md` (writing `> **Verified:**`, flipping `[x]`, and running `plan --sync` + `validate`) can complete a section whose review omitted `LENS design:`. Gemail also currently uses `.conclave/panel.toml` (7 slots read by `scripts/panel_slots.py`) instead of `.conclave/reviewers.toml`.
+
+**Pin decision (selected 2026-11-25):** adopt `.conclave/reviewers.toml` with `claude` and `agy` both routed to Astra (`gpt-6.2-astra` via `codex`) on three-pass (`plan`/`round`/`completion`/`reconciliation`), replacing `.conclave/panel.toml` so both review dispatch and `todo-graph.py` stamp/validate replay read one authoritative schedule via `review_pin.py`. **Alternative considered and rejected:** a custom bridge translating `.conclave/panel.toml`'s 7 slots (`bulk`, `signoff`, `depth`, `plan-primary`, `stamp-check`, `independent`, `arch-primary`) into a synthetic three-pass schedule. **Cost comparison:** Option A (selected) has a one-time migration cost across the 11 files referencing `.conclave/panel.toml` (`AGENTS.md`, `docs/reviews/run-records.md`, `scripts/panel_slots.py`, `scripts/review_prompt.py`, `scripts/todo-runs.py`, `.claude/skills/process-todo-section/SKILL.md`, `.claude/skills/review-todo-section/SKILL.md`, `.agents/skills/process-todo-section/SKILL.md`, `.agents/skills/review-todo-section/SKILL.md`, `todo/00-workspace/TODO-03-runner-wiring.md`, and `todo/99-manual/TODO-01-operator-setup.md`), after which dispatch and replay share one standard evaluator; Option B (rejected) avoids touching `.conclave/panel.toml` initially but permanently maintains a Gemail-only translator where dispatch and replay can drift whenever lenses or conditional path rules change.
+
+**Surface:** no
+
+**Build order:**
+
+1. Install `.conclave/reviewers.toml` (routing `claude` and `agy` to Astra on three-pass with conditional `design` lenses for UI paths) and wire dispatch (`scripts/review_prompt.py` / `scripts/panel_slots.py` replacement) and `scripts/todo-graph.py` replay to read that same schedule. Done when: both dispatch and replay resolve the exact same effective lenses for any pass and path set.
+2. Add `scripts/todo-graph.py stamp <ref>` and enforce lens/receipt replay inside `scripts/todo-graph.py validate` (zero historical exemption since Gemail has 0 stamped sections), updating `.{claude,agents}/skills/review-todo-section/SKILL.md`. Done when: `self-test` proves missing round/reconciliation lenses and hand-stamping are refused.
+
+- [ ] Add `.conclave/reviewers.toml` routing `claude` and `agy` to Astra on three-pass with `[[schedule.conditional]]` design-by-path rules, and migrate the panel consumers (`AGENTS.md`, `docs/reviews/run-records.md`, `scripts/panel_slots.py`, `scripts/review_prompt.py`, `scripts/todo-runs.py`, `.{claude,agents}/skills/{process-todo-section,review-todo-section}/SKILL.md`, `todo/00-workspace/TODO-03-runner-wiring.md`, `todo/99-manual/TODO-01-operator-setup.md`) so review dispatch and stamp replay both read the same authoritative `.conclave/reviewers.toml` schedule. Done when: `python scripts/review_pin.py --check --all` passes and dispatch + replay evaluate identical lenses for `plan`, `round`, `completion`, and `reconciliation`.
+- [ ] Add `scripts/todo-graph.py stamp <ref>` and enforce the same lens/receipt replay inside `scripts/todo-graph.py validate` (Gemail's actual completion path run by `review-todo-section`, `tools/githooks/pre-commit`, and `.github/workflows/plan.yml`) with zero historical exemption, so hand-writing `> **Verified:**` and `[x]` cannot bypass enforcement. Done when: a stamped section missing a required lens makes both `stamp` and `validate` exit non-zero naming the missing lens. Cheaper substitute: an optional `stamp` helper that `validate` does not enforce, which hand-stamping bypasses.
+- [ ] Bind replay evidence to the section and reviewed pass: read the initiating `.conclave/reviewers.toml` committed at the plan review's candidate (not only current `HEAD`), derive the changed paths across the full range from the plan candidate through each pass's candidate (not only the final commit), evaluate required lenses per pass, and refuse any missing `LENS <name>:` line on that pass. Done when: `self-test` proves a `Surface: no` section touching a UI/design path in an early commit and only docs in the final commit is refused when `LENS design:` is missing from `round`, refused when `LENS design:` is missing from `reconciliation`, and accepted when `LENS design:` is present or when only non-design paths changed.
+- [ ] Commit: `"workspace: adopt three-pass reviewers.toml and enforce pin lens replay in stamp and validate"`
+
+**Test checkpoint:** `python scripts/todo-graph.py self-test` passes with fixtures driving the actual completion path (`stamp` and `validate`): (1) a `Surface: no` section touching a configured design path in an early commit is refused when `LENS design:` is absent from `round`, (2) refused when `LENS design:` is absent from `reconciliation`, (3) accepted when all required lenses are present, (4) accepted when only non-design paths changed, and (5) a hand-written `Verified:` + `[x]` missing a required lens is refused by `validate`; `python scripts/review_pin.py --check --all`, `python scripts/todo-graph.py validate`, and `plan --check` exit 0 on the live tree.
 
 ## Verification
 

@@ -2,7 +2,7 @@
 
 The order to run every section in, from today (a dead published add-in on Google Gemini, freshly moved from WSL to Windows) to Gemail 2.0.0 on OpenRouter, proven on a clean Outlook profile.
 
-> **Progress:** **0 of 123 sections complete (0%).** 124 sections (0 discovered); backlog 9 of 500. Derived from the Implementation Order tables by `python scripts/todo-graph.py plan --sync` -- never edited by hand.
+> **Progress:** **0 of 124 sections complete (0%).** 125 sections (0 discovered); backlog 9 of 500. Derived from the Implementation Order tables by `python scripts/todo-graph.py plan --sync` -- never edited by hand.
 
 Seeded 2026-09-27 from the operator's decisions recorded in [`../AGENTS.md`](../AGENTS.md), the code inventory of the imported 1.3.2 tree, and every open item of the retired root `TODO.md`.
 
@@ -82,6 +82,7 @@ Every later section cites these gates, so they must exist and be green before pr
 | [ ] | `D00 T03 §2` | Prove the review panel end to end                 |   7   |
 | [ ] | `D00 T03 §3` | Raise the claims coverage floor                   |   4   |
 | [ ] | `D00 T03 §4` | First push read back green                        |   6   |
+| [ ] | `D00 T03 §5` | Three-pass pin and stamp/validate lens gate       |   4   |
 | [ ] | `D00 T04 §1` | Move the curated agent skills into .claude/skills |   6   |
 | [ ] | `D00 T04 §2` | An OpenRouter API skill                           |   7   |
 | [ ] | `D05 T01 §1` | Jest configuration for UI and services            |   5   |
@@ -149,7 +150,7 @@ The split gives every later UI section a module to work in; the approved design 
 | [ ] | `D03 T04 §2` | Every pane icon from the registry                        |   6   |
 | [ ] | `D03 T04 §3` | Header, tab bar, and footer from the mockup              |   8   |
 | [ ] | `D03 T04 §4` | No color literal left in the pane                        |   5   |
-| [ ] | `D03 T04 §5` | Ribbon and app icons from the icon set                   |   6   |
+| [ ] | `D03 T04 §5` | Ribbon and app icons from the icon set                   |   7   |
 | [ ] | `D03 T04 §6` | The action bar holds every primary action                |   7   |
 | [ ] | `D03 T04 §7` | Reply settings row, instruction summary, and result card |   7   |
 | [ ] | `D03 T04 §8` | Settings as cards with a sticky Save bar                 |   6   |
