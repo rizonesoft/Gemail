@@ -154,16 +154,26 @@ After §1 the stylesheet reads tokens, but `taskpane.css` and `taskpane.ts` stil
 
 ## 5. Ribbon and App Icons From the Icon Set
 
-
-**Surface:** no
+**Surface:** yes
 
 The ribbon and the manifest still show the pre-2.0 PNGs. The approved icons are rendered at every manifest size under `assets/icons/png/`. This section points both manifests at them and deletes the old files, so the icons the operator approved are the ones Outlook shows.
+
+**Fidelity:** Gemail Outlook ribbon group, AI Tools menu, and app icon -- `docs/captures/ribbon/` matching `docs/design/mockup/renders/Icons.png` (ribbon, app, and menu columns).
+
+**Design:** docs/design/mockup.md#app-icon, docs/design/mockup.md#ribbon, docs/design/mockup.md#ai-tools-menu -- states: default -- themes: n/a (manifest PNGs render in light and dark Outlook ribbon chrome) -- density: n/a (fixed 16, 32, 64, 80, 128 px manifest PNG renders)
+
+**Job:** users see the approved Fluent-style Gemail app, ribbon, and AI Tools menu icons in Outlook on the web and new Outlook with zero legacy PNGs remaining.
+
+**Treatment:** point every `bt:Image`, `IconUrl`, and `HighResolutionIconUrl` in `manifest.xml` and `manifest.dev.xml` to `assets/icons/png/{app,ribbon,menu}/` and remove `assets/tool-icons/` and legacy `assets/icon-*.png`.
+
+**Chrome:** Outlook compose ribbon group and AI Tools dropdown menu entries defined in `manifest.xml` and `manifest.dev.xml`.
 
 - [ ] Point every `bt:Image` and `IconUrl` / `HighResolutionIconUrl` in `manifest.xml` at `assets/icons/png/`: the add-in and Open Gemail at `app/gemail-{16,32,64,80,128}.png`, AI Tools at `ribbon/ai-tools-{16,32,80}.png`, and the four menu items at `menu/<name>-{16,32,80}.png` (names in `docs/design/icons.md`; each 16 px PNG is built from its `-16.svg` redraw, approved 2026-11-15, with no manifest change needed). Done when: `grep -c "tool-icons/\|assets/icon-" manifest.xml` prints `0` and `npm run validate` passes.
 - [ ] Make the same change in `manifest.dev.xml`. Done when: the same grep on it prints `0`.
 - [ ] Check that the webpack build copies `assets/icons/png/**` to `dist/` (the `CopyWebpackPlugin` pattern covers `assets/**/*`). Done when: after `npm run build`, every icon URL in `dist/manifest.xml` names a file under `dist/` (a loop with `test -f` quoted in the commit body).
 - [ ] Delete `assets/tool-icons/` and `assets/icon-{16,32,64,80,128}.png` with `git rm`, and shrink the baseline with `--update-baseline`. Done when: `git ls-files assets/tool-icons assets/icon-16.png` prints nothing and the `legacy-icon` rule has no entries.
 - [ ] Sideload the dev build and open the ribbon in compose mode in Outlook on the web and new Outlook. Done when: captures of the group and the open AI Tools menu are committed under `docs/captures/ribbon/` and match `docs/design/mockup/renders/Icons.png` (the ribbon column).
+- [ ] Hold the built surface to the approved mockup: compare the rendered Outlook ribbon, app, and AI Tools menu captures against the anchors on this section's `**Design:**` line in `docs/design/mockup.md` and `docs/design/mockup/renders/Icons.png`. Done when: `python scripts/design-lint.py` exits 0 with the baseline no larger, every difference from the mockup is fixed or recorded as a `**Design deviation:**` naming its follow-up section, and the captures are committed. Cheaper substitute that fails: shipping icons without comparing captures against `Icons.png`.
 - [ ] Commit: `"design: ribbon and app icons from the approved icon set"`
 
 **Needs:** Outlook client (sideload)

@@ -705,7 +705,18 @@ def parse_todo(path: Path) -> Todo:
                 current.has_chrome = True
             sf = SURFACE_FIELD_RE.match(line.rstrip())
             if sf:
-                current.surface_fields.setdefault(sf.group("name"), []).append((sf.group("value") or "").strip())
+                sname, sval = sf.group("name"), (sf.group("value") or "").strip()
+                current.surface_fields.setdefault(sname, []).append(sval)
+                if sname == "Fidelity":
+                    current.has_fidelity_block = True
+                    if FIDELITY_EXEMPT_RE.search(sval):
+                        current.fidelity_exempt = True
+                elif sname == "Job" and sval:
+                    current.has_job = True
+                elif sname == "Treatment" and sval:
+                    current.has_treatment = True
+                elif sname == "Chrome" and sval:
+                    current.has_chrome = True
             needs = NEEDS_BLOCK_RE.match(st)
             if needs:
                 current.needs_raw = needs.group("value").strip()
@@ -10873,6 +10884,9 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             _sroot = root / "surf-fixture"
             _sdom = _sroot / "todo" / "95-surf"
             _sdom.mkdir(parents=True, exist_ok=True)
+            _sdes = _sroot / "docs" / "design"
+            _sdes.mkdir(parents=True, exist_ok=True)
+            (_sdes / "mockup.md").write_text("# Mockup\n\n## Result card\n", encoding="utf-8")
             (_sdom / "INDEX.md").write_text("[TODO-01-surf.md](./TODO-01-surf.md)\n", encoding="utf-8")
             (_sdom / "TODO-01-surf.md").write_text(
                 "---\nschema_version: 1\nid: surf-fix\ndomain: 95-surf\nstatus: active\n"
@@ -10913,7 +10927,14 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             "**Chrome:** taskpane frame\n"
         )
         _rc, _out = _surf_validate(_full_surf)
-        check("surface: complete Surface: yes passes", "without '**" not in _out and "has no '**Surface:**'" not in _out, True)
+        check("surface: complete Surface: yes passes", (_rc, "FATAL" in _out), (0, False))
+        _quoted_full_surf = "\n".join(
+            (ln if ln.startswith("**Design:**") else "> " + ln) for ln in _full_surf.strip().splitlines()
+        ) + "\n"
+        _rc, _out = _surf_validate(_quoted_full_surf)
+        check("surface: quoted complete Surface: yes passes", (_rc, "FATAL" in _out), (0, False))
+        _rc, _out = _surf_validate("**Surface:** no\n> **Fidelity:** docs/design/mockup.md#result-card\n")
+        check("surface: Surface: no contradicting quoted Fidelity fails", (_rc != 0, "is '**Surface:** no' but '**Fidelity:**' names a surface" in _out), (True, True))
         _rc, _out = _surf_validate("")
         check("surface: missing Surface fails", (_rc != 0, "has no '**Surface:**' line" in _out), (True, True))
         _rc, _out = _surf_validate("**Surface:** maybe\n")
