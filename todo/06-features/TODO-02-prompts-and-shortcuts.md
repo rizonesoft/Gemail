@@ -53,6 +53,9 @@ depends_on: []
 
 ## 1. A Custom Prompt Library
 
+
+**Surface:** yes
+
 The legacy `TODO.md` asked to "let users save their own prompt templates". The existing email templates prefill an instruction box; a custom prompt is a reusable action ("Rewrite as bullet points", "Answer in Afrikaans, formal") that runs on the message. This section builds the store and its management panel; §2 runs them.
 
 **Fidelity:** Gemail Prompts panel reached from the More features dropdown -- docs/captures/taskpane/prompts/. A list of rows with name and a one-line preview, then an editor below; spacing follows the Rules panel.
@@ -75,6 +78,9 @@ The legacy `TODO.md` asked to "let users save their own prompt templates". The e
 
 ## 2. Run a Custom Prompt on the Message or Selection
 
+
+**Surface:** yes
+
 A saved prompt is only useful if it runs where the user is working. The Improve tab already reads the selection in compose mode and the body in read mode, and already has the result card with Accept Changes; custom prompts join its focus list so the write path, preview, and restore are the ones `D05 T03 §1` made safe. The run policy refuses before any model call when a prompt cannot run where the user is.
 
 **Fidelity:** Gemail Improve tab, focus list extended with a "My prompts" group -- docs/captures/taskpane/improve/. The group sits below the four fixed focuses with the same radio style.
@@ -95,6 +101,9 @@ A saved prompt is only useful if it runs where the user is working. The Improve 
 **Test checkpoint:** `npx jest src/features/custom-prompts.test.ts -t "fillPrompt"` and `npx jest src/taskpane/panels/improve.test.ts` pass; the driven run selects one sentence in a compose form, runs "Bullet points", accepts, sees only that sentence replaced, restores it, and then opens a received message and sees the selection-only refusal message. Cheaper substitute that fails: replacing the whole body with the result, which the restore step and the one-sentence check catch.
 
 ## 3. Keyboard Shortcuts in the Task Pane
+
+
+**Surface:** yes
 
 The legacy `TODO.md` asked for keyboard shortcuts for common actions. With the XML manifest, add-in shortcuts are limited to the focused task pane (Outlook-level shortcuts need the unified manifest, a backlog entry). The shortcuts must not collide with the arrow-key tab navigation of `D05 T02 §2` or with the browser and Outlook shortcuts a user relies on.
 

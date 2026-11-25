@@ -53,6 +53,9 @@ depends_on: []
 
 ## 1. Wire the TODO Gate into Every Clone
 
+
+**Surface:** no
+
 The hook is the only gate that runs before a commit exists, so a tree that fails `validate` never reaches the remote. It must stay a POSIX shell script with LF endings and index mode `100755`, because Git for Windows runs hooks under its own `sh` and does not keep the executable bit from the working tree.
 
 - [ ] Stage `tools/githooks/pre-commit` and record it executable with `git update-index --add --chmod=+x tools/githooks/pre-commit`. Done when: `git ls-files -s tools/githooks/pre-commit` prints mode `100755`. Cheaper substitute: relying on the working-tree file mode, which Windows does not keep.
@@ -64,6 +67,9 @@ The hook is the only gate that runs before a commit exists, so a tree that fails
 **Test checkpoint:** `git ls-files -s tools/githooks/pre-commit` prints `100755`; `git check-attr eol -- tools/githooks/pre-commit` prints `eol: lf`; in this provisioned clone a staged unresolvable Depends On edge makes `git commit` exit non-zero with the hook's message, and the restored edge commits. Cheaper substitute that fails: running `validate` by hand before commits, which leaves `core.hooksPath` unset and lets the broken-edge commit through.
 
 ## 2. Prove the Review Panel End to End
+
+
+**Surface:** no
 
 Every section ships through `review-todo-section`, which runs review slots from `.conclave/panel.toml` through `python scripts/panel_slots.py exec <slot>`. There are no fallback slots: a slot that cannot run parks the campaign. Discovering that on the first real stamp wastes a whole section's context, so this section runs each slot once against a probe first. The slots run through the `codex` CLI, which must be signed in; signing in is the operator's (`D99 T01 §4`), so this section checks first and stops rather than trying to sign in.
 
@@ -79,6 +85,9 @@ Every section ships through `review-todo-section`, which runs review slots from 
 
 ## 3. Raise the Claims Coverage Floor
 
+
+**Surface:** no
+
 `COVERAGE_FLOOR` in `scripts/todo-claims.py` is a ratchet: coverage may rise, never fall. It was carried from Photon at 1; the Gemail tree authored on 2026-09-27 carries a claim in every `Current state` block, so the floor must rise to what is measured or the ratchet protects nothing.
 
 - [ ] Run `python scripts/todo-claims.py --coverage` and read the covered-block count `N`. Done when: `N` and the total are quoted in the commit body.
@@ -89,6 +98,9 @@ Every section ships through `review-todo-section`, which runs review slots from 
 **Test checkpoint:** `python scripts/todo-claims.py` exits 0 and prints `coverage N/N, floor N`; deleting the claim lines from one TODO's `Current state` block in a scratch copy of the tree makes it exit 1 naming coverage below the floor. Cheaper substitute that fails: leaving the floor at 1, which the scratch deletion does not trip.
 
 ## 4. First Push Read Back Green
+
+
+**Surface:** no
 
 Two workflows guard `main` once `D00 T02 §4` lands: `plan-gates` (`.github/workflows/plan.yml`: the TODO self-test, `validate`, the plan projection, the hook integrity, and the campaign guard) and `build` (the product gates). Neither has run on GitHub yet. A workflow nobody has seen green is a guess, so the first push is read back rather than assumed.
 

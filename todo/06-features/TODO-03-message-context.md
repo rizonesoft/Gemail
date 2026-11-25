@@ -55,6 +55,9 @@ depends_on: []
 
 ## 1. Read Attachments
 
+
+**Surface:** no
+
 The legacy `TODO.md` asked for attachment awareness ("summarize attached PDFs or documents"). This section is the reading layer only: list, size-check, and read, with every refusal named, tested against the Office.js mock. It imports attachment content only on request, and its refusal policy (size, type, cloud, client) is decided here, not in each consumer. It adds no surface.
 
 - [ ] Add `listAttachments(): Promise<AttachmentInfo[]>` to `src/services/outlook.ts` using `item.attachments` in read mode and `item.getAttachmentsAsync` in compose mode (Mailbox 1.8), returning `{ id, name, contentType, size, isInline, kind }` and skipping inline images. Done when: mock tests cover read mode, compose mode, and an item with no attachments. Source: https://learn.microsoft.com/javascript/api/outlook/office.messageread#outlook-office-messageread-attachments-member
@@ -66,6 +69,9 @@ The legacy `TODO.md` asked for attachment awareness ("summarize attached PDFs or
 **Test checkpoint:** `npx jest src/services/outlook.test.ts -t "attachment"` passes every mode, format, and refusal case against the Office.js mock. Cheaper substitute that fails: reading `item.attachments` only, which returns nothing in compose mode and fails the compose-mode test.
 
 ## 2. Attachment-Aware Summaries and Replies
+
+
+**Surface:** yes
 
 With the reading layer in place, the user chooses which attachments join a summary or a reply. Nothing is sent by default: an attachment leaves the device only when the user ticks it, because it may hold more than the message does. PDFs go to OpenRouter as `file` content parts so a model without native PDF support is served by the `file-parser` plugin.
 
@@ -88,6 +94,9 @@ With the reading layer in place, the user chooses which attachments join a summa
 
 ## 3. Thread Timeline
 
+
+**Surface:** yes
+
 The legacy `TODO.md` asked for "a visual timeline of a conversation showing key decisions". Since the add-in reads the open message and its quoted history (not the mailbox, which would need Graph), the timeline is built from that text: each decision, request, or deadline with its date and author, as structured JSON rendered as a list.
 
 **Fidelity:** Gemail Summarize tab, a fourth style "Timeline" -- docs/captures/taskpane/summarize/. The result card renders a vertical list: date, who, what, with the kind as a small label.
@@ -108,6 +117,9 @@ The legacy `TODO.md` asked for "a visual timeline of a conversation showing key 
 **Test checkpoint:** `npx jest src/features/timeline.test.ts` passes schema, ordering, and rendering tests; a driven run on a message quoting a five-message history shows at least one decision and one deadline with the dates found in the quoted headers (both quoted in the commit body). Cheaper substitute that fails: a Summarize prompt asking for a timeline in prose, which fails the schema test.
 
 ## 4. Smart CC Suggestions
+
+
+**Surface:** yes
 
 The legacy `TODO.md` asked to "suggest who should be CC'd based on email content". Suggestions come from people named with an address in the quoted thread who are not already on To or CC. They are computed locally from the text (no model call and nothing sent), and a person is added only when the user clicks.
 

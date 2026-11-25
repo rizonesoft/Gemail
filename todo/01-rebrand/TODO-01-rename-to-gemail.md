@@ -67,6 +67,9 @@ depends_on: []
 
 ## 1. Package Identity
 
+
+**Surface:** no
+
 The package name and repository URL are the first thing a contributor sees and what `npm` and GitHub badges resolve against. The repository is already `rizonesoft/Gemail`; the package still says `ai-email-writer`. This section changes the identity only: no display string and no URL the add-in loads.
 
 - [ ] Set `"name": "gemail"` and `"repository.url": "https://github.com/rizonesoft/Gemail.git"` in `package.json`. Done when: `node -p "require('./package.json').name"` prints `gemail` and `grep -c ai-email-writer package.json` prints `0`.
@@ -77,6 +80,9 @@ The package name and repository URL are the first thing a contributor sees and w
 **Test checkpoint:** `node -p "require('./package.json').name + ' ' + require('./package-lock.json').name"` prints `gemail gemail`; `npm ci && npm run build` exits `0`; `curl -s -o /dev/null -w '%{http_code}' https://github.com/rizonesoft/Gemail/actions/workflows/deploy.yml/badge.svg` prints `200`. Cheaper substitute that fails: editing `package.json` without the lockfile, which leaves `package-lock.json` naming `ai-email-writer` and fails the first command.
 
 ## 2. Manifest Names and Descriptions
+
+
+**Surface:** no
 
 The manifest strings are what Outlook shows in the Add-ins dialog and on the ribbon. The `<Id>` values must not change: Outlook identifies an installed add-in by its Id, and a new Id would install Gemail beside the old add-in instead of updating it (Microsoft Learn, Outlook add-in manifests). The Description stops naming a provider, so D02 T02 does not have to touch the manifests again.
 
@@ -89,6 +95,9 @@ The manifest strings are what Outlook shows in the Add-ins dialog and on the rib
 **Test checkpoint:** `grep -c "AI Compose" manifest.xml manifest.dev.xml .github/workflows/deploy.yml` prints `0` for all three; both `validate` runs succeed; `git diff HEAD~1 -- manifest.xml manifest.dev.xml | grep -c "^[-+].*<Id>"` prints `0` (no Id line changed). Cheaper substitute that fails: a find-and-replace across the manifests that also rewrites the `<Id>` or the dev patch's Id target, which the `<Id>` diff check catches.
 
 ## 3. Task Pane and Ribbon Strings
+
+
+**Surface:** yes
 
 The strings the user reads inside Outlook: the page title, two hints, the footer, the four loading messages, and the ribbon notification key. Loading messages stop naming a provider or model now (the Loading and streaming rule in `docs/design/taskpane.md`), so the provider change in D02 T02 needs no copy edit here.
 
@@ -112,6 +121,9 @@ The strings the user reads inside Outlook: the page title, two hints, the footer
 
 ## 4. Source Identifiers and File Headers
 
+
+**Surface:** no
+
 Contributors meet the old name in every file header (`AI Compose -- <module>`) and in the settings type `AIComposeSettings`. This section renames TypeScript identifiers and headers, and records the decision to keep the `aic-` CSS prefix: it is never user-visible, it appears on roughly two thousand class and token references, and renaming it buys nothing but a risky diff (recorded under Tokens in `docs/design/taskpane.md`).
 
 - [ ] Rename the interface `AIComposeSettings` to `GemailSettings` in `src/features/settings.ts` and every consumer in `src/taskpane/taskpane.ts`. Done when: `grep -rc AIComposeSettings src` prints `0` for every file and `npx jest --ci` passes.
@@ -123,6 +135,9 @@ Contributors meet the old name in every file header (`AI Compose -- <module>`) a
 **Test checkpoint:** `grep -rn "AI Compose\|AIComposeSettings\|__AICompose" src scripts` prints nothing; `npm run build` exits `0`; `npx jest --ci` passes with the same test count as before the section. Cheaper substitute that fails: a global replace of `aic` with `gemail`, which breaks the Tailwind tokens the CSS consumes and changes the `grep -c "aic-"` count the checkpoint holds constant.
 
 ## 5. Settings Storage Keys Migrate to the Gemail Keys
+
+
+**Surface:** no
 
 A user's preferences, preset rules, custom rules, and saved templates live under `ai_compose_settings` and `aic_templates` (and, for the oldest installs, `glide_settings`). Renaming the keys must never reset anyone: a user who opens Gemail after the update sees every setting and template they had. The migration writes the new key, reads it back, and only then removes the old one. The API key moves with the settings here; separating it onto its own device-only key is D04 T01 §4.
 
@@ -139,6 +154,9 @@ A user's preferences, preset rules, custom rules, and saved templates live under
 
 ## 6. Documentation Rebrand
 
+
+**Surface:** no
+
 Every document a user or contributor reads names the old product and the old repository path. This section changes names and links only; the provider text (Gemini to OpenRouter) is rewritten once, after the cutover, by D02 T02 §7, so no document is rewritten twice.
 
 - [ ] In `README.md`, rename the title to `Gemail`, the product mentions from AI Compose and AI Email Writer to Gemail, every `rizonesoft/ai-email-writer` link and every `rizonesoft.github.io/ai-email-writer/` URL to the Gemail equivalents, the clone commands to `git clone https://github.com/rizonesoft/Gemail.git` and `cd Gemail`, and the dev build name to `Gemail (Dev)`, and update the banner `alt` text. Done when: `grep -c "ai-email-writer\|AI Compose\|AI Email Writer" README.md` prints `0`.
@@ -150,6 +168,9 @@ Every document a user or contributor reads names the old product and the old rep
 **Test checkpoint:** the `grep -c` commands above print `0`; the link check prints no `404`; a README rendered on GitHub shows the Gemail title and working install links to `https://rizonesoft.github.io/Gemail/manifest.xml`. Cheaper substitute that fails: renaming only the README title, which leaves the install links on the dead `/ai-email-writer/` path and fails the link check.
 
 ## 7. Redirect Stub for the Old Pages Path
+
+
+**Surface:** no
 
 A user who installed 1.3.2 from a downloaded `manifest.xml` keeps that file's URLs forever: Outlook never re-reads a sideloaded manifest, so their add-in loads `https://rizonesoft.github.io/ai-email-writer/taskpane.html` and the icons under `/ai-email-writer/assets/`, which have returned 404 since the repository rename. The operator's decision ("Full, with a redirect") keeps them working through a stub site at the old path: a repository named `rizonesoft/ai-email-writer` whose Pages site sends each page to the same page under `/Gemail/`. Both paths share the origin `https://rizonesoft.github.io`, so the redirect needs no new `AppDomain`. This section writes the stub; the operator creates the repository and publishes it (D99 T01 §3).
 

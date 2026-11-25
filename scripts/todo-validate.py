@@ -893,6 +893,29 @@ def validate(graph, _args) -> int:
                         flag("fidelity-missing-lines-stamped", msg + " -- row is [x] with no covering stamp")
                     else:
                         flag("fidelity-missing-lines-open", msg)
+            surf_vals = s.surface_fields.get("Surface", [])
+            where_surf = f"{t.path}:{s.line}: §{num}"
+            if not surf_vals:
+                fatal.append(f"{where_surf} has no '**Surface:**' line")
+            elif len(surf_vals) > 1:
+                fatal.append(f"{where_surf} has duplicate '**Surface:**' lines")
+            elif not surf_vals[0]:
+                fatal.append(f"{where_surf} has empty '**Surface:**' value")
+            elif surf_vals[0] not in graph.SURFACE_ALLOWED:
+                fatal.append(f"{where_surf} has '**Surface:**' {surf_vals[0]!r}, must be 'yes' or 'no'")
+            elif surf_vals[0] == "yes":
+                if s.fidelity_exempt:
+                    fatal.append(f"{where_surf} is '**Surface:** yes' but '**Fidelity:**' says it has no surface")
+                for fld in graph.SURFACE_REQUIRED:
+                    vals = s.surface_fields.get(fld, [])
+                    if not vals:
+                        fatal.append(f"{where_surf} is '**Surface:** yes' without '**{fld}:**'")
+                    elif len(vals) > 1:
+                        fatal.append(f"{where_surf} has duplicate '**{fld}:**' lines")
+                    elif not vals[0]:
+                        fatal.append(f"{where_surf} has empty '**{fld}:**' value")
+            elif s.has_fidelity_block and not s.fidelity_exempt:
+                fatal.append(f"{where_surf} is '**Surface:** no' but '**Fidelity:**' names a surface")
             if s.items_total == 0:
                 flag("no-checklist-items", f"{t.path}:{s.line}: §{num} has no checklist items")
             elif s.items_total > 30:

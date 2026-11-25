@@ -46,6 +46,9 @@ depends_on: []
 
 ## 1. Move the Curated Agent Skills into .claude/skills
 
+
+**Surface:** no
+
 The `.agent/skills/` folder came from another agent harness and nothing in this repository loads it. Moving the useful skills into `.claude/skills/` makes them available to every session; the Gemini skill goes, because the provider leaves the tree in `02-openrouter` and a skill teaching the old SDK would mislead the sessions doing that work (operator decision 2026-09-27: "Migrate & retire").
 
 - [ ] `git mv` each of the 14 kept skill folders from `.agent/skills/<name>` to `.claude/skills/<name>`, including their `resources/` and `scripts/` subfolders. Done when: `ls .claude/skills | wc -l` prints `23` and `git status --short | grep -c '^R'` counts one rename per moved file (20).
@@ -58,6 +61,9 @@ The `.agent/skills/` folder came from another agent harness and nothing in this 
 **Test checkpoint:** `test ! -e .agent` exits 0; `ls .claude/skills | wc -l` prints `23`; the frontmatter check prints `23 ok`; `python scripts/todo-graph.py validate` shows no `skill-citation-*` class; `git log --follow --oneline -1 -- .claude/skills/typescript-pro/SKILL.md` shows history carried through the rename. Cheaper substitute that fails: copying the folders and leaving `.agent/` in place, which fails the `test ! -e .agent` check and keeps a second, stale copy of every skill.
 
 ## 2. An OpenRouter API Skill
+
+
+**Surface:** no
 
 Every section in `02-openrouter` and several in `03-architecture` and `06-features` build against the OpenRouter wire format. A skill written once from the documentation, with a source URL on each claim, gives those sessions the shapes without each re-reading the site, and gives review one place to check against. It is reference material, not code: the contract fixtures of `02-openrouter` remain the proof of what the endpoint actually sends.
 

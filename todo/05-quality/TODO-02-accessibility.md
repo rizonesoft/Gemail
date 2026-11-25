@@ -60,6 +60,9 @@ depends_on: []
 
 ## 1. A Name for Every Control
 
+
+**Surface:** yes
+
 A control with no accessible name is announced as "button" and nothing else. The pane's icon-only buttons rely on `title`, which screen readers do not reliably announce and keyboard users never see. This section names every control and adds a test so a new unnamed control fails the build. Sources: WCAG 2.1 SC 4.1.2 Name, Role, Value; SC 1.3.1 Info and Relationships; SC 3.3.2 Labels or Instructions.
 
 **Fidelity:** Gemail task pane controls (tab bar icons, copy buttons, scroll-to-top, error dismiss, form fields) -- docs/captures/taskpane/controls/. No visual change: names are added without moving or restyling any control.
@@ -87,6 +90,9 @@ A control with no accessible name is announced as "button" and nothing else. The
 **Test checkpoint:** `npx jest src/taskpane/a11y-names.test.ts` passes; removing `aria-label` from `#tab-more` fails it naming `tab-more`; the sideloaded pane's accessibility tree names every icon-only button. Cheaper substitute that fails: adding `aria-label` to the tab icons only, which the test fails on the copy and clear buttons.
 
 ## 2. Tab Bar Semantics and Arrow Keys
+
+
+**Surface:** yes
 
 The tab bar looks like tabs but is announced as a row of unrelated buttons, and the **More features** dropdown is invisible to assistive technology until it opens. This section applies the WAI-ARIA Tabs and Menu Button patterns to the tab controller `D03 T01 §2` extracted. Sources: WCAG 2.1 SC 2.1.1 Keyboard and SC 4.1.2; the APG patterns in Inputs.
 
@@ -116,6 +122,9 @@ The tab bar looks like tabs but is announced as a row of unrelated buttons, and 
 
 ## 3. Live Regions and Focus Management
 
+
+**Surface:** yes
+
 A sighted user sees the error banner appear or the result card fill; a screen-reader user hears nothing, because neither is a live region and focus stays on the button that started the request. This section turns the banner into announced alerts and the confirmations into status notifications. Sources: WCAG 2.1 SC 4.1.3 Status Messages and SC 2.4.3 Focus Order.
 
 **Fidelity:** Gemail task pane status surfaces (error banner, saved confirmations, loading overlay, result card heading) -- docs/captures/taskpane/status/. No visual change beyond a visible focus ring on the result heading when focus moves there.
@@ -144,6 +153,9 @@ A sighted user sees the error banner appear or the result card fill; a screen-re
 
 ## 4. Reduced Motion and a Skip Link
 
+
+**Surface:** yes
+
 Some users get motion sickness from animation, and operating systems expose that preference; the pane ignores it. Keyboard users land on the header and tab bar before every panel. Sources: WCAG 2.1 SC 2.3.3 Animation from Interactions (AAA, adopted because the cost is one media query) and SC 2.4.1 Bypass Blocks.
 
 **Fidelity:** Gemail task pane motion (spinner, focus pulse, slide-in) and the top of the pane -- docs/captures/taskpane/motion/. The skip link is invisible until focused, then appears at the top left in the focus style.
@@ -170,6 +182,9 @@ Some users get motion sickness from animation, and operating systems expose that
 **Test checkpoint:** `npx jest src/taskpane` passes the skip-link and keyframe-coverage tests; adding a new `@keyframes pulse2` used by a class fails the coverage test; with animation effects off the sideloaded pane shows a static indicator. Cheaper substitute that fails: disabling only `spin`, which the keyframe-coverage test fails on `focusPulse` and `slideIn`.
 
 ## 5. Contrast Check for the Tokens
+
+
+**Surface:** no
 
 Contrast is arithmetic, so it is checked by a script, not by eye. Three pairs already fail (see Current state), including white on the brand blue of every primary button. This section writes the check, fixes the failing tokens, and makes the check a gate so the dark theme (`D06 T04 §2`) and every later color change run through it. Sources: WCAG 2.1 SC 1.4.3 Contrast (Minimum) and SC 1.4.11 Non-text Contrast.
 

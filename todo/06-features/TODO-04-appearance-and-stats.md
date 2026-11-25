@@ -52,6 +52,9 @@ depends_on: []
 
 ## 1. Follow the Office Theme Live
 
+
+**Surface:** yes
+
 The operator selected dark mode on 2026-09-27. New Outlook and Outlook on the web both report the Office theme and fire `OfficeThemeChanged` when it changes; the pane must follow without a reload, and every color must come from a token that has a dark value, or the dark theme shows white overlays and unreadable diff colors.
 
 **Fidelity:** Gemail task pane in light and dark, every tab -- docs/captures/taskpane/themes/. Paired light and dark captures of each tab, the result card, the diff, and the loading overlay.
@@ -74,6 +77,9 @@ The operator selected dark mode on 2026-09-27. New Outlook and Outlook on the we
 
 ## 2. Dark Theme Contrast
 
+
+**Surface:** no
+
 Dark themes fail contrast silently: a secondary text color that reads well on white can drop below 3:1 on a dark surface. The contrast script of `D05 T02 §5` checks the light tokens; this section runs it over the dark tokens and fixes what fails.
 
 - [ ] Extend `scripts/contrast-check.js` with `--theme dark`, reading the `[data-theme="dark"]` block of `src/styles/main.css` and checking the same pairs as the light run. Done when: `node scripts/contrast-check.js --theme dark` prints one line per pair with its ratio.
@@ -84,6 +90,9 @@ Dark themes fail contrast silently: a secondary text color that reads well on wh
 **Test checkpoint:** `node scripts/contrast-check.js --theme dark` and `node scripts/contrast-check.js --theme light` both exit 0; lowering `--color-aic-text-secondary` in the dark block to `#444a55` in a scratch copy makes the dark run exit 1 naming that pair. Cheaper substitute that fails: an eyeball check of the dark captures, which the scratch probe shows cannot catch a 2.9:1 pair.
 
 ## 3. Local Usage Stats
+
+
+**Surface:** yes
 
 The legacy `TODO.md` asked for "local-only stats (emails drafted, summaries generated)", and the operator's no-telemetry decision makes local the only kind allowed. Each completed request adds to per-feature counters with its tokens and cost from `D06 T01 §5`; the numbers never leave the device and are not part of roaming or of the settings export.
 

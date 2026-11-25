@@ -69,6 +69,9 @@ depends_on: []
 
 ## 1. Requirement Sets for New Outlook and the Web
 
+
+**Surface:** no
+
 The operator decided on 2026-09-27 to support new Outlook and Outlook on the web only, and on 2026-11-15 discontinued classic Outlook for Windows outright (`D05 T03 §6` turns it away at runtime, because no manifest element separates it from new Outlook). Both implement recent Mailbox sets, so the manifest can declare what the code needs instead of 1.1, and guard only the features above that floor. This section measures the APIs in use, chooses the floor, and cleans the icon references that point at nothing.
 
 - [ ] Write `docs/dev/requirement-sets.md`: a table of every Office.js member the code calls (from `grep -rn "Office\.\|item\.\|mailbox\." src --include=*.ts`), the Mailbox set each needs (from the Microsoft Learn requirement set pages), and the feature that uses it. Done when: every call in the grep maps to a row with a source link. Source: https://learn.microsoft.com/javascript/api/requirement-sets/outlook/outlook-api-requirement-sets
@@ -83,6 +86,9 @@ The operator decided on 2026-09-27 to support new Outlook and Outlook on the web
 
 ## 2. One Manifest Source and Validation in CI
 
+
+**Surface:** no
+
 Two hand-kept manifests drift (the dev one is already a version behind and carries its own Id), and `deploy.yml` patches the built manifest a second way. One generator from `manifest.xml` removes both kinds of drift, and CI validates what it generates.
 
 - [ ] Add `scripts/make-dev-manifest.js` that reads `manifest.xml` and writes `manifest.dev.xml` with the dev Id (`b92d4e5f-6a78-4901-bc23-de45fa67bc89`), the `(Dev)` display name, and the dev description, and with `--pages <url>` rewrites the URL base for a deploy. Done when: running it reproduces the committed `manifest.dev.xml` byte for byte after its structure is regenerated once.
@@ -94,6 +100,9 @@ Two hand-kept manifests drift (the dev one is already a version behind and carri
 **Test checkpoint:** `node scripts/make-dev-manifest.js --check` exits 0 on the committed tree and exits 1 after a hand edit to `manifest.dev.xml`; the `build` workflow run for the section's commit shows both validate steps green (`gh run view` output quoted). Cheaper substitute that fails: keeping two hand-kept files and validating both, which the drift probe shows passes while the versions differ.
 
 ## 3. Icons at Every Size From the SVG Sources
+
+
+**Surface:** no
 
 The PNG icons have no committed source, so every size is redrawn by hand or upscaled. This section commits SVG sources for the app icon and the ribbon tool icons and renders every size the manifests name, so the operator's new artwork (`D99 T01 §5`) lands by replacing one SVG and rerunning one command. Rendering needs a rasterizer: `@resvg/resvg-js` (a WebAssembly build, no native toolchain on Windows) is the chosen dev dependency, recorded here as the section's dependency decision.
 
@@ -107,6 +116,9 @@ The PNG icons have no committed source, so every size is redrawn by hand or upsc
 
 ## 4. The Release Process
 
+
+**Surface:** no
+
 Releases today depend on remembering that `npm version` syncs the manifests, pushes the tag, and that production deploys only through the operator's `deploy_prod` dispatch. This section writes the process down once and makes the CHANGELOG part of it, so every release reports what changed and can be rolled back.
 
 - [ ] Write `docs/dev/release.md`: preconditions (`pwsh scripts/check-all.ps1` green, CHANGELOG `[Unreleased]` filled), `npm version <major|minor|patch>` (what `preversion`, `version`, and `postversion` each do), reading back the dev deploy, the operator's production dispatch (`gh workflow run deploy.yml -f deploy_prod=true`), reading back production URLs, and the rollback (dispatch the previous tag's build). Done when: a scratch run of every command up to the tag, with `--no-git-tag-version`, matches the document.
@@ -117,6 +129,9 @@ Releases today depend on remembering that `npm version` syncs the manifests, pus
 **Test checkpoint:** `node scripts/check-changelog.js` exits 0 on the committed tree (1.3.2 has a CHANGELOG entry) and exits 1 in a scratch clone after `npm version patch --no-git-tag-version` with no new entry; every command in `docs/dev/release.md` up to the tag runs in a scratch clone as written. Cheaper substitute that fails: a README paragraph, which the scratch run shows skips the CHANGELOG and the read-backs.
 
 ## 5. The User Guide
+
+
+**Surface:** yes
 
 A user who installs Gemail from a manifest file needs to know how in each supported client, an administrator needs the centralized deployment steps, and every feature needs a page that says what it sends to OpenRouter and what it writes into mail. The guide ships before the release so 2.0.0 is learnable.
 
@@ -142,6 +157,9 @@ A user who installs Gemail from a manifest file needs to know how in each suppor
 
 ## 6. Ship v2.0.0
 
+
+**Surface:** no
+
 The rename and the provider change break every installed configuration (a Gemini key does not work with OpenRouter), so the release is a major version. This section cuts it through the process of §4. The production deploy is the operator's dispatch (`AGENTS.md`), so the section is marked for the operator; an agent prepares everything up to it.
 
 **Requires:** operator -- the production deploy is the operator's `deploy_prod` dispatch (AGENTS.md, Trunk and deploys), which no runner may trigger
@@ -157,6 +175,9 @@ The rename and the provider change break every installed configuration (a Gemini
 **Test checkpoint:** `git ls-remote --tags origin v2.0.0` resolves to the release commit; the production manifest reports `2.0.0.0`; every URL it names returns 200 (the loop output quoted); the release row in `docs/dev/release.md` links both deploy runs. Cheaper substitute that fails: tagging without the production dispatch, which leaves production at `1.3.2.0` and fails the manifest read-back.
 
 ## 7. Clean-Install Acceptance
+
+
+**Surface:** no
 
 A developer's mailbox has the add-in's history: sideloads, cached settings, old keys. Only a profile that has never loaded Gemail shows whether a new user can install 2.0.0 from the production manifest and use every feature. `process-plan` re-runs this section at the end of the plan as the terminal acceptance.
 

@@ -58,6 +58,9 @@ depends_on: []
 
 ## 1. Settings Sync Through roamingSettings
 
+
+**Surface:** no
+
 The legacy `TODO.md` asked for settings in `Office.context.roamingSettings` for cross-device sync. RoamingSettings are stored in the user's mailbox and follow the add-in to every client, which is exactly why the key must never go there (operator decision 2026-09-27: "This device only"). By the time this runs, `D04 T01 §4` has moved the key into its own device-only storage, so the settings object this section roams holds nothing secret.
 
 - [ ] Add `src/services/roaming.ts` with `readRoaming(): Partial<GemailSettings> | null` and `writeRoaming(s: RoamingSettings): Promise<void>` over `Office.context.roamingSettings.get/set/saveAsync` under one key `gemail_settings`, where `RoamingSettings` is `GemailSettings` minus every secret field. Done when: the type excludes the key field at compile time (`// @ts-expect-error` test on assigning an `apiKey`) and `npx tsc --noEmit` exits 0. Source: https://learn.microsoft.com/javascript/api/outlook/office.roamingsettings
@@ -70,6 +73,9 @@ The legacy `TODO.md` asked for settings in `Office.context.roamingSettings` for 
 **Test checkpoint:** `npx jest src/services/roaming.test.ts src/features/settings.test.ts` passes, including the no-key-in-roaming test, the saveAsync-failure test, and the 32 KB refusal test; a driven run in two browsers signed in to the same mailbox in Outlook on the web shows a tone changed in one appear in the other after reopening the pane, while the key field stays empty on the second. Cheaper substitute that fails: storing the whole settings object in roaming, which the no-key test rejects.
 
 ## 2. Creativity and Length Controls
+
+
+**Surface:** yes
 
 Every caller hard-codes its own `temperature` and `maxOutputTokens` today, so a user who wants plainer or shorter output has no lever. This section adds two settings with named consumers: `creativity` (Precise, Balanced, Creative) and `responseLength` (Short, Standard, Long), mapped per feature in one table in the facade, so the per-feature defaults the cutover chose stay the Balanced/Standard row.
 
@@ -92,6 +98,9 @@ Every caller hard-codes its own `temperature` and `maxOutputTokens` today, so a 
 
 ## 3. Output Language Everywhere
 
+
+**Surface:** yes
+
 `defaultLanguage` is a setting with one consumer (Translate). A user who writes in German sets it and still gets English drafts. This section makes the default preselect the Draft and Reply language selects and renders every language select from one list.
 
 **Fidelity:** Gemail Draft, Reply, Translate, and Settings language selects -- docs/captures/taskpane/draft/ and docs/captures/taskpane/settings/. Option order and labels identical in all four.
@@ -113,6 +122,9 @@ Every caller hard-codes its own `temperature` and `maxOutputTokens` today, so a 
 
 ## 4. Export and Import Settings
 
+
+**Surface:** yes
+
 The legacy `TODO.md` asked for backup and restore. A user moving to a new mailbox or recovering after "Clear all data" needs their rules, templates, and custom prompts back. The key is never exported: the file is something a user may email to themselves. The import policy is refuse-by-default: a file that is malformed, from a newer schema, or unconfirmed changes nothing.
 
 **Fidelity:** Gemail Settings panel, "Backup" group above Clear all data -- docs/captures/taskpane/settings/. Two secondary buttons side by side, consistent with Test Connection.
@@ -133,6 +145,9 @@ The legacy `TODO.md` asked for backup and restore. A user moving to a new mailbo
 **Test checkpoint:** `npx jest src/features/settings-backup.test.ts` passes the round-trip, malformed, newer-schema, and no-key tests; a driven run exports settings, clicks Clear all data, imports the file, confirms, and the rules and templates are back while the key field stays empty. Cheaper substitute that fails: exporting `localStorage` wholesale, which the no-key test rejects.
 
 ## 5. Model Info and Cost Per Request
+
+
+**Surface:** yes
 
 The legacy `TODO.md` asked to show model capabilities in the selector. OpenRouter publishes each model's `context_length` and `pricing` in the catalogue, and returns the request's cost when usage accounting is requested (`usage: { include: true }`). Showing both lets a user choose a cheaper model knowingly and see what each draft cost.
 

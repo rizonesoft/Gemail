@@ -59,6 +59,9 @@ depends_on: []
 
 ## 1. Jest Configuration for UI and Services
 
+
+**Surface:** no
+
 The suite runs everything in Node, so nothing that touches `document` can be tested, and the retry tests spend real seconds waiting. This section splits the suite into two Jest projects, adds coverage, and moves the slow tests to fake timers. Decision recorded here: `jest-environment-jsdom` is added as a dev dependency because Jest 28 and later no longer bundle jsdom, and the task pane is DOM code that the accessibility, security, and architecture sections all test.
 
 - [ ] Add `jest-environment-jsdom` at the major matching `jest` (`npm install -D jest-environment-jsdom@^30`). Done when: `npm ls jest-environment-jsdom` prints a 30.x version with no peer warning.
@@ -71,6 +74,9 @@ The suite runs everything in Node, so nothing that touches `document` can be tes
 
 ## 2. An Office.js Mock and outlook.ts Tests
 
+
+**Surface:** no
+
 `src/services/outlook.ts` decides the item mode and reads every piece of mail the features use, and it has no test. Every later section that touches mail (the Accept Changes fix in D05 T03 §1, attachments, smart CC, write callbacks) needs the same fake mailbox, so the mock is one shared module.
 
 - [ ] Add `src/test/office-mock.ts` exporting `installOffice({ mode: 'read' | 'compose', body?, subject?, from?, to?, cc?, selection?, fail?: string[] })` that sets `globalThis.Office` with `context.mailbox.item`, `CoercionType`, `AsyncResultStatus`, and callback-style `getAsync`, `setAsync`, `prependAsync`, `getSelectedDataAsync`, and `setSelectedDataAsync` whose failure is chosen by name through `fail`; and `uninstallOffice()`. Done when: a self-test in `src/test/office-mock.test.ts` asserts a compose item's `body.getAsync` calls back with the given body and a name listed in `fail` calls back with `Failed`.
@@ -82,6 +88,9 @@ The suite runs everything in Node, so nothing that touches `document` can be tes
 
 ## 3. Settings Tests
 
+
+**Surface:** no
+
 The rename (`D01 T01 §5`) moves the storage keys and the cutover (`D02 T02 §3`) migrates the key and the model ids. Both are changes to user data, so the current behavior is pinned first, and those sections change the tests deliberately.
 
 - [ ] Add `src/features/settings.test.ts`, mocking `../services/gemini` so the circular import does not initialise a client, and resetting `localStorage` and the module cache (`jest.resetModules()`) between tests. Done when: the file runs in the `services` project with jsdom's `localStorage` available through `@jest-environment jsdom` in its docblock, or with a minimal in-memory `localStorage` shim in `src/test/`.
@@ -92,6 +101,9 @@ The rename (`D01 T01 §5`) moves the storage keys and the cutover (`D02 T02 §3`
 **Test checkpoint:** `npx jest src/features/settings.test.ts` passes; editing `loadSettings` to drop the `glide_settings` migration fails the migration test, and making `JSON.parse` errors propagate fails the malformed-value test. Cheaper substitute that fails: testing only the default path, which leaves the migration edit undetected.
 
 ## 4. Feature Module Tests
+
+
+**Surface:** no
 
 The six feature modules decide what the model is asked and how its answer is read, and none is tested. After `D02 T02 §2` every feature calls the provider-neutral facade (`src/services/ai.ts`), which is the one seam to mock.
 
@@ -105,6 +117,9 @@ The six feature modules decide what the model is asked and how its answer is rea
 
 ## 5. Ribbon Command Tests
 
+
+**Surface:** no
+
 `src/commands/commands.ts` runs in its own runtime and the inventory of 2026-09-27 found it never initialised the client, so every ribbon command failed without any test noticing. This section tests each registered command end to end against the mock and the mocked facade.
 
 - [ ] Add `src/commands/commands.test.ts` that installs the compose mock, stubs `Office.actions.associate` to capture registrations, imports the module, and triggers `Office.onReady`. Done when: the test asserts exactly `fixGrammar`, `improveClarity`, `makeConcise`, and `makeProfessional` are registered.
@@ -117,6 +132,9 @@ The six feature modules decide what the model is asked and how its answer is rea
 
 ## 6. Coverage Ratchet in CI
 
+
+**Surface:** no
+
 Coverage is a ratchet, not a target: it is set to what the suite measures once §2 to §5 have landed, and it may rise but never fall.
 
 - [ ] Run `npm run test:coverage` and read the global line, branch, function, and statement percentages. Done when: the four numbers are quoted in the commit body.
@@ -127,6 +145,9 @@ Coverage is a ratchet, not a target: it is set to what the suite measures once �
 **Test checkpoint:** `npm run test:coverage` exits `0`; deleting `src/services/outlook.test.ts` in a scratch copy makes it exit non-zero naming the global threshold; the `build` run for the commit is `success` with the coverage step executed. Cheaper substitute that fails: a coverage report with no threshold, which the scratch deletion does not fail.
 
 ## 7. Built Taskpane Rendered Check Command
+
+
+**Surface:** no
 
 `tools/design/render-mockup.mjs` renders static design artboards under `docs/design/mockup/`, not the compiled webpack taskpane bundle (`dist/taskpane.html`). This section adds a repeatable headless browser render command for the built add-in taskpane so surface reviews verify the real DOM and computed tokens.
 

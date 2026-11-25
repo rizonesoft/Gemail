@@ -62,6 +62,9 @@ depends_on: []
 
 ## 1. Bundle Baseline and Budget
 
+
+**Surface:** no
+
 Size work without a measurement is guessing, and a size win without a gate regresses on the next dependency. This section records the sizes of the production chunks at the time it runs (they will differ from 2026-09-27 once the OpenRouter cutover has removed `@google/genai`) and makes CI refuse growth past a budget.
 
 - [ ] Write `scripts/bundle-budget.js` (Node, no dependencies) that reads every `dist/*.js` and `dist/*.css`, prints a table of raw and gzip sizes (`zlib.gzipSync`), compares each against `scripts/bundle-budget.json`, and exits `1` naming each chunk over budget or missing from the budget file. Done when: `node scripts/bundle-budget.js` after `npm run build` prints the table and exits `0` with a budget file present.
@@ -73,6 +76,9 @@ Size work without a measurement is guessing, and a size win without a gate regre
 **Test checkpoint:** `npm run build && npm run size` exits `0` and prints every chunk; appending 10 KB of random text to `dist/taskpane.js` makes `npm run size` exit `1` naming `taskpane.js`; `node scripts/bundle-budget.js --self-test` exits `0`. Cheaper substitute that fails: webpack's `performance.hints: "error"` with its default 244 KB limit, which the current chunks already exceed and which ignores gzip size.
 
 ## 2. Production Build Hygiene
+
+
+**Surface:** no
 
 Production publishes source maps to a public site, transpiles to ES5 for browsers Gemail does not support, and ships the whole of `core-js`. New Outlook runs Edge WebView2 and Outlook on the web runs in current Edge, Chrome, Firefox, or Safari, so an ES2020 target with no global polyfill bundle is sufficient.
 
@@ -90,6 +96,9 @@ Production publishes source maps to a public site, transpiles to ES5 for browser
 
 ## 3. Lazy-Load Feature Panels
 
+
+**Surface:** no
+
 Most users open Reply or Draft; Translate or Extract may never be opened in a session. With each tab in its own module (`D03 T01 §5`), webpack can split them into chunks loaded on first open of their tab.
 
 - [ ] In `src/taskpane/tabs.ts`, map each tab to a loader (`() => import(/* webpackChunkName: "panel-summarize" */ "./panels/summarize")` and so on) and call its `init*Panel()` on first `switchTab` to that tab, once. Keep Reply and Draft static imports because one of them is the startup tab. Done when: `npm run build` writes one `panel-*.js` chunk per lazy tab.
@@ -100,6 +109,9 @@ Most users open Reply or Draft; Translate or Extract may never be opened in a se
 **Test checkpoint:** `npm run build` writes `panel-summarize.js`, `panel-improve.js`, `panel-extract.js`, `panel-translate.js`, `panel-settings.js`, `panel-rules.js`, and `panel-templates.js`, and `dist/taskpane.js` is smaller than after §2 (both sizes quoted); in a sideloaded Outlook on the web session the DevTools network log shows `panel-translate.js` requested only after the Translate tab is first opened; `npx jest src/taskpane/tabs.test.ts` passes the chunk-failure case. Cheaper substitute that fails: `splitChunks: { chunks: "all" }` alone, which splits vendor code but still loads every panel at startup.
 
 ## 4. Streaming Output with Stop
+
+
+**Surface:** yes
 
 Today every feature waits for the complete response behind a full-pane overlay. With `streamText` in the facade (`D02 T02 §1`, over the SSE client of `D02 T01 §3`), the result card can show text as it arrives, and the user can stop a response that is going the wrong way. Stopping keeps what arrived: the user decides whether to insert it.
 
@@ -124,6 +136,9 @@ Today every feature waits for the complete response behind a full-pane overlay. 
 
 ## 5. One Request at a Time per Action
 
+
+**Surface:** no
+
 No button is disabled while its request runs, so a double click, or Enter held in a refine box, starts two model calls that race to fill one card and bill twice. One guard in `src/ui/` covers every action.
 
 - [ ] Add `runExclusive(button, fn)` to `src/ui/actions.ts`: if the button's action is already running it returns without calling `fn`; otherwise it disables the button, sets `aria-busy="true"`, awaits `fn`, and restores both in `finally`. Done when: a jsdom test asserts two rapid calls invoke `fn` once and that the button is re-enabled after `fn` rejects.
@@ -134,6 +149,9 @@ No button is disabled while its request runs, so a double click, or Enter held i
 **Test checkpoint:** `npx jest src/ui/actions.test.ts` passes the double-call, rejection, and Enter-key cases; a panel test for Draft double-clicks `#btn-generate` and asserts the mocked `streamText` was called once. Cheaper substitute that fails: a 300 ms click debounce, which lets a second click after 300 ms start a second call while the first is still streaming.
 
 ## 6. Email Context Cache per Item
+
+
+**Surface:** no
 
 Reading the body through Office.js (`body.getAsync`) is asynchronous and can take hundreds of milliseconds on long threads; four features re-read it on every click, while Reply alone caches it. One cache keyed by the item makes every feature read once and makes the invalidation rule explicit.
 
@@ -146,6 +164,9 @@ Reading the body through Office.js (`body.getAsync`) is asynchronous and can tak
 
 ## 7. Pre-Warm the Connection
 
+
+**Surface:** no
+
 The first model call pays DNS, TLS, and the model catalogue fetch. A `preconnect` hint and an idle-time catalogue refresh move that cost before the first click without sending any email content.
 
 - [ ] Add `<link rel="preconnect" href="https://openrouter.ai" crossorigin>` to `src/taskpane/taskpane.html`. Done when: `grep -c 'href="https://openrouter.ai"' src/taskpane/taskpane.html` prints `1`.
@@ -156,6 +177,9 @@ The first model call pays DNS, TLS, and the model catalogue fetch. A `preconnect
 **Test checkpoint:** `npx jest src/taskpane/prewarm.test.ts` passes the fresh-cache, expired-cache, and no-auth cases; in the sideload DevTools shows the `openrouter.ai` connection established before the first action, and the first Reply's time to first chunk is quoted before and after the change. Cheaper substitute that fails: sending a dummy chat completion at startup, which spends the user's credit and fails the no-auth assertion.
 
 ## 8. Score on Demand
+
+
+**Surface:** yes
 
 After every generate, regenerate, and refine in Draft and Reply, `scoreEmail` waits 500 ms and makes a second model call to fill `#draft-score` or `#reply-score`. That doubles the calls, cost, and rate-limit pressure for a panel many users never read. The score becomes a button.
 

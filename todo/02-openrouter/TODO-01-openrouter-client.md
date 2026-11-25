@@ -56,6 +56,9 @@ depends_on: []
 
 ## 1. Record the OpenRouter Contract Fixtures
 
+
+**Surface:** no
+
 The API contract proof (`todo/README.md`) replays real OpenRouter responses, so the fixtures come first and come from the real endpoint. Each fixture is recorded by one script, redacted, and committed with the date and the command that produced it. Cases the endpoint cannot be made to produce on demand (a 402 on a funded key, a 429, a mid-stream provider failure) are written by hand from the documented shape, and are marked synthetic with the documentation URL beside them, so nobody mistakes them for a recording.
 
 **Needs:** OpenRouter API key (live test)
@@ -71,6 +74,9 @@ The API contract proof (`todo/README.md`) replays real OpenRouter responses, so 
 
 ## 2. Chat Completions Over Fetch
 
+
+**Surface:** no
+
 The one-shot call every other section builds on: request shape, headers, timeout that actually aborts, retry with backoff, and error classification from OpenRouter's error body instead of from message text. The retry and timeout constants carry over from `gemini.ts` so behavior does not drift at the cutover.
 
 - [ ] Create `src/services/openrouter.ts` with `OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"`, the request and response types (`ChatMessage`, `ChatRequest` with `model`, `messages`, `temperature`, `max_tokens`, `top_p`, `stream`, `response_format`, `provider`, `reasoning`, `usage`; `ChatResponse` with `choices[].message.content`, `choices[].finish_reason`, `usage`), and `chat(request, { apiKey, signal, timeoutMs })`. Done when: `npx tsc --noEmit` exits `0` for the file. Source: https://openrouter.ai/docs/api-reference/overview.
@@ -85,6 +91,9 @@ The one-shot call every other section builds on: request shape, headers, timeout
 
 ## 3. Streaming Over SSE
 
+
+**Surface:** no
+
 Streaming lets the result card show text as it arrives and lets the user stop a long reply (D03 T02 §4 builds the surface). The parser must survive real network chunking: a chunk boundary can fall anywhere, including inside a `data:` line or inside a multi-byte character.
 
 - [ ] Implement `streamChat(request, { apiKey, signal, timeoutMs })` as an `AsyncGenerator<StreamEvent>` yielding `{ type: "delta", text }` per content delta and one final `{ type: "done", finishReason, usage }`; it sends `stream: true` and reads `response.body` through a `TextDecoder` in streaming mode. Done when: replaying `chat-stream.sse` yields deltas whose concatenation equals the recorded text and a `done` event carrying the recorded `usage`. Source: https://openrouter.ai/docs/api-reference/streaming.
@@ -98,6 +107,9 @@ Streaming lets the result card show text as it arrives and lets the user stop a 
 
 ## 4. Structured JSON Output
 
+
+**Surface:** no
+
 Email scoring, action extraction, and later the thread timeline need JSON the code can trust. OpenRouter passes `response_format` json_schema to models that support it, and `provider.require_parameters: true` keeps the request away from providers that would ignore it. Models without support still get a usable result through a prompt instruction and a tolerant parser, validated against the same schema.
 
 - [ ] Implement `chatJson<T>(request, { schema, name, apiKey, signal, supportsStructuredOutputs })`: when `supportsStructuredOutputs` is true, send `response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }` and `provider: { require_parameters: true }` (merged with any caller `provider` fields); otherwise append one system message asking for JSON matching the schema. Done when: tests assert both request bodies on the mocked `fetch`. Source: https://openrouter.ai/docs/structured-outputs.
@@ -110,6 +122,9 @@ Email scoring, action extraction, and later the thread timeline need JSON the co
 
 ## 5. The Models Catalogue
 
+
+**Surface:** no
+
 The model picker (D02 T02 §4), the default-model choice (D02 T02 §3), structured-output support (§4), and context-length handling (D03 T03 §4) all read one catalogue. The full `/api/v1/models` response is large, so the client keeps only the fields Gemail uses and caches them.
 
 - [ ] Implement `listModels({ apiKey, signal, storage, now })` returning `ModelInfo[]` with `id`, `name`, `contextLength`, `promptPrice`, `completionPrice` (USD per token, parsed from the string fields), `inputModalities`, `supportsStructuredOutputs` (`supported_parameters` includes `structured_outputs` or `response_format`), and `supportsReasoning` (`supported_parameters` includes `reasoning`), keeping only models whose `architecture.output_modalities` include `text`. Done when: replaying `models.json` returns the recorded text models and drops the image-output one. Source: https://openrouter.ai/docs/api-reference/models/get-models.
@@ -121,6 +136,9 @@ The model picker (D02 T02 §4), the default-model choice (D02 T02 §3), structur
 **Test checkpoint:** `npx jest src/services/openrouter.models.test.ts` passes the named tests against `models.json`; the recorded structured-output model reports `supportsStructuredOutputs: true` and the image model is absent. Cheaper substitute that fails: caching the raw response, which the size-record item exposes and which returns the image-output model, failing the filter test.
 
 ## 6. Key Status
+
+
+**Surface:** no
 
 Test Connection (D02 T02 §5) and, later, the credit display need to know whether a key is valid and how much it can still spend, without spending anything. `GET /api/v1/key` answers both.
 

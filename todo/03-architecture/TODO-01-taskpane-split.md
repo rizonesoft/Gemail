@@ -67,6 +67,9 @@ depends_on: []
 
 ## 1. Shared UI Helpers
 
+
+**Surface:** no
+
 Every later UI section (streaming, errors, accessibility, dark mode) needs one place to change the loading state, the error banner, and the copy action. Today they live as private functions at the top of `taskpane.ts` and as copies in the feature modules. This section moves them into `src/ui/` unchanged in behavior and gives them tests.
 
 - [ ] Add a jsdom Jest project: install `jest-environment-jsdom` at the jest major in use and add a second project to `jest.config.js` matching `src/ui/**/*.test.ts` with `testEnvironment: 'jsdom'`, keeping the existing `node` project for everything else. Done when: `npx jest --ci` runs both projects and the 35 existing tests still pass.
@@ -80,6 +83,9 @@ Every later UI section (streaming, errors, accessibility, dark mode) needs one p
 
 ## 2. The Tab Controller
 
+
+**Surface:** no
+
 Tab switching is split across `TAB_CONFIG` and `switchTab` (338-381), click wiring on `.aic-tabs > .aic-tab` that covers only Reply and Draft, dropdown wiring on `.aic-dropdown__item`, and by-id wiring for `#tab-settings` and `#tab-rules`. One controller makes the accessibility work in `D05 T02 §2` a change in one file.
 
 - [ ] Create `src/taskpane/tabs.ts` exporting `TAB_CONFIG`, `switchTab(tab)`, and `initTabs()`, moving `TAB_CONFIG`, `switchTab`, `toggleDropdown`, the outside-click close, and every tab listener from `taskpane.ts` (lines 338-381 and the tab block of `Office.onReady`, 1085-1141 and 1221-1245). Done when: `grep -n "switchTab\|TAB_CONFIG" src/taskpane/taskpane.ts` shows only an import and calls.
@@ -91,6 +97,9 @@ Tab switching is split across `TAB_CONFIG` and `switchTab` (338-381), click wiri
 **Test checkpoint:** `npx jest src/taskpane/tabs.test.ts` passes, including the case that clicking `#tab-settings` (now carrying `data-tab`) shows `#settings-section` and hides `#reply-section`; `npx jest --ci` and `npm run build` pass. Cheaper substitute that fails: moving only `switchTab` and leaving the listeners in `taskpane.ts`, which the settings-click test does not reach through `initTabs`.
 
 ## 3. Draft and Reply Panel Modules
+
+
+**Surface:** no
 
 Draft (lines 412-498) and Reply (504-694) are the two primary tabs and the two with result cards, refine boxes, templates, and scoring. Each becomes one module exporting `init()`, wiring only its own element ids.
 
@@ -104,6 +113,9 @@ Draft (lines 412-498) and Reply (504-694) are the two primary tabs and the two w
 
 ## 4. Summarize, Improve, Extract, and Translate Panel Modules
 
+
+**Surface:** no
+
 The four dropdown features (lines 700-973) are the smaller half of the pane: one form, one action, one result, a copy button. Each becomes a module, which is where the Accept Changes defect (`D05 T03 §1`) and thread reading (`D05 T03 §5`) will be fixed.
 
 - [ ] Create `src/taskpane/panels/summarize.ts`, `improve.ts`, `extract.ts`, and `translate.ts`, each exporting `init<Name>Panel()` and holding that feature's handlers (`handleSummarize` block 695-761, `handleImprove` block 767-832, `handleExtract` block 838-897, `handleTranslate` block 903-967) and their listeners. Done when: `grep -n "handleSummarize\|handleImprove\|handleExtract\|handleTranslate" src/taskpane/taskpane.ts` prints only four `init*Panel()` calls or nothing.
@@ -114,6 +126,9 @@ The four dropdown features (lines 700-973) are the smaller half of the pane: one
 **Test checkpoint:** `npx jest --ci` passes including `improve.test.ts`; `npm run build` exits `0`; the `innerHTML` count across `src/taskpane/` is unchanged from before the section (quoted before and after). Cheaper substitute that fails: one `panels/misc.ts` holding all four features, which the per-panel `grep` and test paths do not match.
 
 ## 5. Settings, Rules, and Templates Panels; a Thin Bootstrap
+
+
+**Surface:** yes
 
 What remains in `Office.onReady` after §2 to §4 is settings (`btn-toggle-api-key`, `btn-save-settings`, `btn-test-connection`, `btn-clear-all-data`), rules (`btn-save-rules`), templates (lines 1430-1528), the character counters and clear buttons, the custom goal toggle, copy buttons, scroll to top, and startup. After this section `taskpane.ts` only boots.
 
@@ -136,6 +151,9 @@ What remains in `Office.onReady` after §2 to §4 is settings (`btn-toggle-api-k
 
 ## 6. One Copy of Every Shared Helper
 
+
+**Surface:** no
+
 With the panels split, the duplicates in the feature modules become visible and each gets exactly one home. Behavior converges on the safest copy: the escaper from §1 escapes quotes too, which none of the five copies did.
 
 - [ ] Replace the five feature-module `escapeHtml` functions (draft-email, draft-reply, improve-writing, extract-actions, translate) with imports from `src/ui/escape.ts`. Done when: `grep -rn "function escapeHtml" src` prints only `src/ui/escape.ts`.
@@ -148,6 +166,9 @@ With the panels split, the duplicates in the feature modules become visible and 
 **Test checkpoint:** the five `grep` checks above print one definition each (and `0` for the hard-coded English option); `npx jest --ci` passes including `shared.test.ts` and the language-select test; `npm run build` exits `0`. Cheaper substitute that fails: re-exporting the old copies from a barrel file, which leaves five definitions for the `grep` to find.
 
 ## 7. Remove Dead Code
+
+
+**Surface:** no
 
 The 2026-09-27 inventory found exports nothing calls and state nothing reads. Dead code misleads the next reader into preserving it, and some of it (for example `insertIntoReply`, which writes the whole body with `body.setAsync`) is a write path that should not exist unreviewed.
 

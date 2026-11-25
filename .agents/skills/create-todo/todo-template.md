@@ -41,6 +41,8 @@ track: CHANGEME
 
 ## 1. CHANGEME Section Title
 
+**Surface:** no
+
 CHANGEME: one paragraph of context: why this section exists and what it must not break.
 
 - [ ] CHANGEME micro-step in `backtick/path`. Done when: CHANGEME observable end state. Cheaper substitute: CHANGEME the wrong thing.
@@ -50,9 +52,16 @@ CHANGEME: one paragraph of context: why this section exists and what it must not
 
 ## 2. CHANGEME Section Title
 
+**Surface:** yes
+**Fidelity:** docs/design/mockup.md#CHANGEME
+**Design:** docs/design/mockup.md#CHANGEME -- states: all in spec -- themes: n/a (both token sets apply through tokens.css) -- density: n/a (one density in a fixed-width task pane)
+**Job:** CHANGEME what the user accomplishes on this surface
+**Treatment:** CHANGEME layout, tokens, typography, and interactive states
+**Chrome:** CHANGEME controls, navigation, and frame elements
+
 CHANGEME: one paragraph of context.
 
-(UI sections also carry `**Fidelity:**`, `**Design:**`, `**Job:**`, `**Treatment:**`, and `**Chrome:**` blocks. The Design line cites at least one anchor of the approved mockup first, for example `**Design:** docs/design/mockup.md#result-card, docs/design/taskpane.md#result-card -- states: all in spec -- themes: n/a (both token sets apply through tokens.css) -- density: n/a (one density in a fixed-width task pane)`, and the section carries the mockup conformance item below, word for word, before its `Commit:` item; `python scripts/design-lint.py` refuses a UI section missing either. Host-bound sections carry a `**Needs:**` line from the closed list in `todo/README.md`, e.g. `**Needs:** Outlook client (sideload)`.)
+(Every section carries `**Surface:** yes` or `**Surface:** no`; `Surface: yes` requires `**Fidelity:**`, `**Design:**`, `**Job:**`, `**Treatment:**`, and `**Chrome:**` blocks. The Design line cites at least one anchor of the approved mockup first, for example `**Design:** docs/design/mockup.md#result-card, docs/design/taskpane.md#result-card -- states: all in spec -- themes: n/a (both token sets apply through tokens.css) -- density: n/a (one density in a fixed-width task pane)`, and the section carries the mockup conformance item below, word for word, before its `Commit:` item; `python scripts/design-lint.py` refuses a UI section missing either. Host-bound sections carry a `**Needs:**` line from the closed list in `todo/README.md`, e.g. `**Needs:** Outlook client (sideload)`.)
 
 (The mockup conformance item for UI sections:)
 - [ ] Hold the built surface to the approved mockup: render it (sideloaded, or in the jsdom harness for a component), compare it with the anchors on this section's `**Design:**` line in `docs/design/mockup.md` and their renders under `docs/design/mockup/renders/`, use only design tokens (`docs/design/tokens.json`) and registry icons (`iconSvg()` from `src/ui/icons.ts`), and commit a capture of the result under `docs/captures/taskpane/`. Done when: `python scripts/design-lint.py` exits 0 with the baseline no larger, every difference from the mockup is fixed or recorded as a `**Design deviation:**` naming its follow-up section, and the capture is committed. Cheaper substitute that fails: building from the prose alone, which the capture comparison at review refuses.

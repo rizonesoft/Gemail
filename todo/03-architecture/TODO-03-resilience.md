@@ -58,6 +58,9 @@ depends_on: []
 
 ## 1. Actionable Errors with Retry
 
+
+**Surface:** yes
+
 The legacy `TODO.md` asked for "specific, actionable error messages (not generic 'Failed to generate')" and a "Retry button directly in error messages". The facade's `AiError` codes (`D02 T02 §1`) make the cause machine-readable; this section turns each code into one sentence the user can act on. It is also the add-in's refusal path when permissions are denied: a rejected key (authorization), a forbidden moderation refusal, and an out-of-credit account each get their own message instead of a hidden button.
 
 **Fidelity:** Gemail task pane, error banner for each error code, with and without Retry -- docs/captures/taskpane/errors/. Banner position, text style, and button order match the spec.
@@ -80,6 +83,9 @@ The legacy `TODO.md` asked for "specific, actionable error messages (not generic
 
 ## 2. Offline Banner
 
+
+**Surface:** yes
+
 In an offline browser every model action fails after its timeout with a network error. The legacy `TODO.md` asked for an offline detection banner ("You're offline -- features unavailable"). The banner is immediate and the actions are disabled while it shows.
 
 **Fidelity:** Gemail task pane, offline banner shown and cleared -- docs/captures/taskpane/offline/. Banner position and style match the error banner.
@@ -99,6 +105,9 @@ In an offline browser every model action fails after its timeout with a network 
 **Test checkpoint:** `npx jest src/ui/connectivity.test.ts` passes the show-hide and prior-state cases; in the sideload, DevTools offline shows the banner and disables Generate within one second, and going online clears it. Cheaper substitute that fails: checking `navigator.onLine` once at start-up, which the event-driven test fails.
 
 ## 3. Draft Recovery After a Reload
+
+
+**Surface:** yes
 
 The task pane reloads when Outlook recycles it, when the user switches items with the pane unpinned, or after a crash, and everything typed into the instruction boxes and edited in the previews is lost. The legacy `TODO.md` asked to "save draft-in-progress to localStorage (recover after crash/reload)". Recovery offers, it never overwrites: the user chooses to restore.
 
@@ -122,6 +131,9 @@ The task pane reloads when Outlook recycles it, when the user switches items wit
 
 ## 4. Context-Length Handling
 
+
+**Surface:** no
+
 Inputs are truncated to fixed budgets (6000 or 8000 tokens) that ignore the model the user picked, and Translate and Improve are not truncated at all, so a long email either wastes a large model's window or fails a small one with a provider error. The legacy `TODO.md` asked to "handle token limit exceeded gracefully (auto-truncate and inform user)". The catalogue (`D02 T01 §5`) knows each model's `context_length`.
 
 - [ ] Add `inputBudget(modelId, maxOutputTokens)` to `src/services/ai.ts`: the model's `context_length` from the catalogue minus `maxOutputTokens` minus a fixed prompt allowance, falling back to 8000 tokens when the model is not in the catalogue. Done when: unit tests cover a known model, an unknown model, and a model whose window is smaller than the output budget (which returns a minimum and flags it).
@@ -133,6 +145,9 @@ Inputs are truncated to fixed budgets (6000 or 8000 tokens) that ignore the mode
 **Test checkpoint:** `npx jest src/services/ai.test.ts src/features` passes the budget, per-feature truncation, and retry-at-75-percent cases, using a replayed catalogue fixture of `D02 T01 §1` for `context_length`; `grep -rn "MAX_CONTENT_TOKENS" src` prints nothing. Cheaper substitute that fails: raising the fixed constants, which still ignores the selected model and fails the small-window test.
 
 ## 5. The Debug Log and Response Timing
+
+
+**Surface:** yes
 
 The legacy `TODO.md` asked for an optional debug console and response-time logging. Today the only logging is three unconditional `console.log` calls, two of which print model output derived from the user's email, which `PRIVACY.md` says does not happen. One logger, off by default, logs metadata only. It is the audit trail of model calls: one history entry per call and per write into a message, never content.
 
@@ -155,6 +170,9 @@ The legacy `TODO.md` asked for an optional debug console and response-time loggi
 **Test checkpoint:** `npx jest src/services/log.test.ts src/services/ai.test.ts` passes the off, on, field-set, and facade-event cases; `grep -rn "console.log" src` prints nothing; the sideload console search for subject, body phrase, output, and `sk-or-` finds nothing while the timing line is present. Cheaper substitute that fails: logging the whole response object, which the console search for the generated text catches.
 
 ## 6. Office.js Write Callbacks and Safe Start-Up
+
+
+**Surface:** no
 
 Three writes into the user's message (`body.prependAsync` in Draft and Reply, `subject.setAsync` in Draft) pass no callback, so a refused write (read mode, a locked item, a size limit) is silent and the user believes the text was inserted. Start-up registers `ItemChanged` without checking Mailbox 1.5, and if that throws the rest of the wiring never runs. The loading overlay's delayed hide can hide a newer overlay.
 

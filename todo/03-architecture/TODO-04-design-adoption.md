@@ -75,6 +75,9 @@ depends_on: []
 
 ## 1. Tokens and the System Font in the Stylesheet
 
+
+**Surface:** no
+
 The tokens exist as data; the pane still paints with the old values. This section generates one stylesheet from `docs/design/tokens.json`, points the existing `--color-aic-*` names at it so no component changes in this commit, and drops Poppins and Google Fonts for the system font the operator chose (2026-09-27: "Yes, Segoe UI Variable").
 
 - [ ] Add `tools/design/tokens.mjs` that reads `docs/design/tokens.json` and writes `src/styles/tokens.css`: `:root` with every light color as `--gm-color-<key>`, the font, size, space, radius, and motion tokens as `--gm-<group>-<key>`, and `[data-theme="dark"]` with every dark color, headed by a "GENERATED, do not edit" comment. Done when: `node tools/design/tokens.mjs` writes the file and running it twice leaves `git diff` empty.
@@ -88,6 +91,9 @@ The tokens exist as data; the pane still paints with the old values. This sectio
 
 ## 2. Every Pane Icon From the Registry
 
+
+**Surface:** no
+
 The pane draws its icons as 45 hand-pasted inline SVGs in `taskpane.html` and two in `taskpane.ts`; the approved glyphs live in the registry. This section replaces every one with a placeholder the registry fills, so an icon has exactly one source.
 
 - [ ] Add `hydrateIcons(root: ParentNode)` to `src/ui/icons-dom.ts`: for each element with `data-icon="<name>"` it sets `innerHTML` to `iconSvg(name, { size, label })` from `data-icon-size` and `data-icon-label`, and throws naming the element when the name is not an `IconName`. Done when: a jsdom test in `src/ui/icons-dom.test.ts` hydrates a labelled and a decorative icon and asserts the `role`, `aria-label`, and `aria-hidden` attributes, and an unknown name throws.
@@ -100,6 +106,9 @@ The pane draws its icons as 45 hand-pasted inline SVGs in `taskpane.html` and tw
 **Test checkpoint:** `npx jest src/ui/icons-dom.test.ts` passes, including the case that hydrates the real `taskpane.html`; `python scripts/design-lint.py` exits 0 with an empty `inline-svg` baseline; a sideloaded pane shows every former icon (captures before and after under `docs/captures/taskpane/icons/`). Cheaper substitute that fails: copying the registry's SVG markup into the HTML, which the `inline-svg` rule counts and refuses.
 
 ## 3. Header, Tab Bar, and Footer From the Mockup
+
+
+**Surface:** yes
 
 The pane's frame is the part every feature shares: today it is two text tabs, three icon-only buttons, and a "More features" dropdown, with Settings and Rules as tabs. The approved Reply artboard puts Settings in the header, labelled icon tabs in the bar (five in read mode, four in compose mode), and the model line at the foot of the pane. This section rebuilds the frame as three bands (fixed header and tabs, scrolling content, a fixed bottom band that holds the footer line and that §6 turns into the action bar); the panels inside it stay as they are. **Corrected 2026-11-15:** was the 2026-09-27 frame (a 28 px mark, five tabs in both modes, a filled glyph with an underline, Rules as a Settings section); the Fluent Native design the operator approved on 2026-11-15 changed the header and tab metrics, gave compose mode its own four tabs, and pinned the footer inside a bottom band.
 
@@ -130,6 +139,9 @@ The pane's frame is the part every feature shares: today it is two text tabs, th
 
 ## 4. No Color Literal Left in the Pane
 
+
+**Surface:** no
+
 After §1 the stylesheet reads tokens, but `taskpane.css` and `taskpane.ts` still carry their own colors: the loading overlay, the diff highlights, and the score bar. This section moves each to a token so the baseline for colors reaches zero and the dark theme can reach every pixel.
 
 - [ ] Replace the diff colors in `src/taskpane/taskpane.css` with `var(--gm-color-diffRemovedBg)`, `diffRemovedText`, `diffAddedBg`, and `diffAddedText`. Done when: `grep -c "#ffeef0\|#b31d28\|#e6ffec\|#22863a" src/taskpane/taskpane.css` prints `0`.
@@ -141,6 +153,9 @@ After §1 the stylesheet reads tokens, but `taskpane.css` and `taskpane.ts` stil
 **Test checkpoint:** `python scripts/design-lint.py` exits 0 with no `color-literal` entries left in `docs/design/.lint-baseline.json`; a scratch `color: #123456` added to `src/taskpane/taskpane.css` makes it exit 1 naming the file; `npm run build` exits 0. Cheaper substitute that fails: moving the literals into a new CSS file, which the rule scans too.
 
 ## 5. Ribbon and App Icons From the Icon Set
+
+
+**Surface:** no
 
 The ribbon and the manifest still show the pre-2.0 PNGs. The approved icons are rendered at every manifest size under `assets/icons/png/`. This section points both manifests at them and deletes the old files, so the icons the operator approved are the ones Outlook shows.
 
@@ -158,6 +173,9 @@ The ribbon and the manifest still show the pre-2.0 PNGs. The approved icons are 
 **Test checkpoint:** `npm run validate` passes; `python scripts/design-lint.py` exits 0 with an empty `legacy-icon` baseline; `node tools/design/icons.mjs --check` exits 0; the ribbon captures show the approved icons in both clients. Cheaper substitute that fails: copying the new PNGs over the old file names, which leaves the `tool-icons/` paths the `legacy-icon` rule counts.
 
 ## 6. The Action Bar Holds Every Primary Action
+
+
+**Surface:** yes
 
 In the approved design the primary action is never in the scrolling content: it sits in a bar pinned at the bottom of the pane, and what the bar holds follows the state (the write action before a result, the insert actions after one, **Stop** while streaming). Today each panel carries its own generate, insert, and copy buttons at the bottom of its form and inside its result card. This section builds the bar once and moves every panel's actions into it, so a long email never pushes Write or Reply out of reach. It must not change what any action does, only where it lives.
 
@@ -187,6 +205,9 @@ In the approved design the primary action is never in the scrolling content: it 
 
 ## 7. Reply Settings Row, Instruction Summary, and Result Card
 
+
+**Surface:** yes
+
 The approved form is short: the instruction, one row of three dropdown buttons for tone, length, and language, and the context checkbox. After a result arrives the form folds into a one-line summary with **Edit**, and the result card takes the space with its word count, **Regenerate**, the text, and the refine input. Today Reply and Draft each carry labelled selects, the form stays open above the result, and the card holds its own action row. This section builds the row, the fold, and the card once in `src/ui/` and uses them in Reply and Draft; it must keep every value the user chose when the form folds and unfolds.
 
 **Fidelity:** Gemail task pane Reply and Draft, the form before writing and the folded summary with the result after -- docs/captures/taskpane/reply/ and docs/captures/taskpane/draft/. Both states match the two panes of the Reply artboard render.
@@ -215,6 +236,9 @@ The approved form is short: the instruction, one row of three dropdown buttons f
 
 ## 8. Settings as Cards With a Sticky Save Bar
 
+
+**Surface:** yes
+
 The approved Settings is four cards (the OpenRouter key, the model, writing, the privacy switch) and the clear button on a tinted canvas, over a bar pinned at the bottom that holds **Save settings** and the count of unsaved changes. Today Settings is one long uncarded list with Save at the end of it, and Rules was a tab. This section regroups what exists into the cards, adds the Rules row and the sticky bar, and counts unsaved changes; it adds no setting and must not change what Save writes.
 
 **Fidelity:** Gemail Settings panel, the four cards, the clear button, and the sticky Save bar -- docs/captures/taskpane/settings/. Card order, headings, glyphs, and spacing match the Settings artboard render in both themes.
@@ -241,6 +265,9 @@ The approved Settings is four cards (the OpenRouter key, the model, writing, the
 **Test checkpoint:** `npx jest src/taskpane` passes the card-order, Rules-row, unsaved-count, and leave-dialog cases; the existing settings save tests pass unchanged; the sideloaded Settings panel is captured in light and dark under `docs/captures/taskpane/settings/` and matches `docs/design/mockup/renders/Settings.png`; `python scripts/design-lint.py` exits 0. Cheaper substitute that fails: restyling the list without the sticky bar, which the unsaved-count test fails.
 
 ## 9. Five Interaction States on Every Control
+
+
+**Surface:** yes
 
 The approved States artboard gives every control five states in both themes: rest, hover, pressed, focus, and disabled, all from tokens. Today hover and focus styles are scattered through `taskpane.css` with their own values, several controls have no pressed or disabled style, and the focus ring differs from control to control. This section defines the states once per control kind and removes the scattered ones. It changes no behavior: what is disabled, and when, stays as each feature decides.
 

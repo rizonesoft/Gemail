@@ -212,6 +212,13 @@ STAMP_BODY_RE = re.compile(
 # because comparing the literal is what made it pass while the two disagreed.
 MAX_STAMP_COVERAGE = 65
 
+# `**Surface:** yes|no` and the four fields `yes` requires (Conclave-SDK model).
+SURFACE_FIELD_RE = re.compile(
+    r"^(?:> )?\*\*(?P<name>Surface|Fidelity|Job|Treatment|Chrome):\*\*(?:[ \t]*(?P<value>.*))?$"
+)
+SURFACE_ALLOWED = ("yes", "no")
+SURFACE_REQUIRED = ("Fidelity", "Job", "Treatment", "Chrome")
+
 # One element of the coverage field, anchored. The field is split on commas and
 # EVERY element must match this and be ordered, so a reversed range is refused
 # rather than silently contributing nothing. `SEC_RANGE_RE` stays what it is --
@@ -361,6 +368,7 @@ class Section:
     has_job: bool = False
     has_treatment: bool = False
     has_chrome: bool = False
+    surface_fields: dict[str, list[str]] = field(default_factory=dict)
     needs_raw: str = ""          # the `**Needs:**` value as written
     needs: list[str] = field(default_factory=list)  # closed-list keys, e.g. node
     requires_has_line: bool = False  # a `**Requires:**` line is present
@@ -695,6 +703,9 @@ def parse_todo(path: Path) -> Todo:
                 current.has_treatment = True
             if CHROME_BLOCK_RE.match(st):
                 current.has_chrome = True
+            sf = SURFACE_FIELD_RE.match(line.rstrip())
+            if sf:
+                current.surface_fields.setdefault(sf.group("name"), []).append((sf.group("value") or "").strip())
             needs = NEEDS_BLOCK_RE.match(st)
             if needs:
                 current.needs_raw = needs.group("value").strip()
@@ -5736,12 +5747,15 @@ def _design_baseline_committed_text() -> str | None:
 
 
 def _surface_sections(todos: list[Todo]) -> dict[str, tuple[Todo, int, Section]]:
-    """Every section whose Fidelity line names a surface (not exempt)."""
+    """Every section whose Surface is yes (or Fidelity names a surface)."""
     return {
         f"D{t.domain.split('-')[0]} T{t.number} §{num}": (t, num, s)
         for t in todos
         for num, s in t.sections.items()
-        if s.has_fidelity_block and not s.fidelity_exempt
+        if (
+            s.surface_fields.get("Surface") == ["yes"]
+            or (not s.surface_fields.get("Surface") and s.has_fidelity_block and not s.fidelity_exempt)
+        )
     }
 
 
@@ -6309,6 +6323,8 @@ track: Z1
 
 ## 1. Shipped thing
 
+**Surface:** no
+
 - [x] Did the thing
 - [x] Commit: `"selftest: the thing"`
 
@@ -6320,6 +6336,8 @@ track: Z1
 > **Duration:** 7
 
 ## 2. Open thing, deps met
+
+**Surface:** no
 
 **Needs:** Node.js (build/test)
 
@@ -6333,12 +6351,16 @@ track: Z1
 
 ## 3. Open thing, dep unmet
 
+**Surface:** no
+
 - [ ] Blocked on §2
 - [ ] Commit: `"selftest: blocked"`
 
 **Test checkpoint:** `true`
 
 ## 4. Open thing, cross-file dep unmet
+
+**Surface:** no
 
 - [ ] Blocked on another file
 - [ ] Commit: `"selftest: cross-file"`
@@ -6369,6 +6391,8 @@ frozen: true
 ---
 
 ## 1. A deferred thing
+
+**Surface:** no
 
 - [ ] A deferred thing
 - [ ] Commit: `"selftest: deferred"`
@@ -6405,6 +6429,8 @@ track: Z1
 
 ## 1. Unknown value
 
+**Surface:** no
+
 **Requires:** printerz -- because testing
 
 - [ ] Do the thing
@@ -6413,6 +6439,8 @@ track: Z1
 **Test checkpoint:** `true`
 
 ## 2. Missing reason
+
+**Surface:** no
 
 **Requires:** display-session
 
@@ -6423,6 +6451,8 @@ track: Z1
 
 ## 3. Empty values
 
+**Surface:** no
+
 **Requires:** ,
 
 - [ ] Do the thing
@@ -6432,6 +6462,8 @@ track: Z1
 
 ## 4. Valid mark
 
+**Surface:** no
+
 **Requires:** display-session -- fixture reason, with comma (and parens)
 
 - [ ] Do the thing
@@ -6440,6 +6472,8 @@ track: Z1
 **Test checkpoint:** `true`
 
 ## 5. Shipped unmarked
+
+**Surface:** no
 
 - [x] Did the thing
 - [x] Commit: `"selftest: gamma"`
@@ -6451,6 +6485,8 @@ track: Z1
 > **CRUD:** applicable | fixture
 
 ## 6. Two lines, last wins
+
+**Surface:** no
 
 **Requires:** printerz -- first line loses
 
@@ -6502,6 +6538,8 @@ track: Z1
 
 ## 1. Moved thing
 
+**Surface:** no
+
 > **Moved:** 2026-09-05 to docs/plans/fixture-plan.md (operator instruction); worked there by its named writer without a review chain.
 
 - [x] Shipped before the move
@@ -6511,6 +6549,8 @@ track: Z1
 **Test checkpoint:** run tests/MovedTest.php.
 
 ## 2. Depends on the moved thing
+
+**Surface:** no
 
 - [ ] Do it
 - [ ] Commit: `"selftest: dependent"`
@@ -9298,6 +9338,8 @@ An oversized section: the clean single-WARN shape (over-30-items).
 
 ## 1. Placeholder
 
+**Surface:** no
+
 """
             + "\n".join(f"- [ ] Item {i}" for i in range(1, 32))
             + """
@@ -9972,7 +10014,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
         def _sec09(num: int, findings: str, marker: str | None, extra: str = "",
                    day: str = "2026-09-20") -> str:
             stamp = (
-                f"\n## {num}. Rule probe {num}\n\n- [x] Did the thing\n"
+                f"\n## {num}. Rule probe {num}\n\n**Surface:** no\n\n- [x] Did the thing\n"
                 f'- [x] Commit: `"selftest: rules"`\n\n**Test checkpoint:** `true`\n\n'
                 f"> **Verified:** {day} | §{num} | fixture\n"
                 f"> **Review:** round 1, fingerprint `abc123def456` -- `adversarial` approve. Raw findings: {findings}\n"
@@ -10823,6 +10865,76 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                     if ("CronList" in _line or "CronDelete" in _line) and ("Carbon" in _line or "Antigravity" in _line) and "manage_task" not in _line:
                         _bad_inst.append(f"{_rel}:{_ln}: Carbon heartbeat missing manage_task")
         check("agents skills: no contradictory active instructions in repo", _bad_inst, [])
+
+        # --- Surface validation (Conclave-SDK D00 T03 s11) -----------------
+        def _surf_validate(sec_body: str) -> tuple[int, str]:
+            import contextlib as _ctx, io as _io
+            global TODO_DIR, PLAN
+            _sroot = root / "surf-fixture"
+            _sdom = _sroot / "todo" / "95-surf"
+            _sdom.mkdir(parents=True, exist_ok=True)
+            (_sdom / "INDEX.md").write_text("[TODO-01-surf.md](./TODO-01-surf.md)\n", encoding="utf-8")
+            (_sdom / "TODO-01-surf.md").write_text(
+                "---\nschema_version: 1\nid: surf-fix\ndomain: 95-surf\nstatus: active\n"
+                "title: \"TODO-01 -- Surf\"\ntrack: Z1\n---\n\n# TODO-01 -- Surf\n\n"
+                "> **Goal:** Fixture.\n\n## Implementation Order\n\n"
+                "| Order | Section | Deliverable | Depends On | Status |\n"
+                "| :---: | :-----: | ----------- | ---------- | :----: |\n"
+                "| 1 | §1 | Check surface | -- | [ ] |\n\n---\n\n"
+                f"## 1. Check surface\n\n{sec_body}\n"
+                "- [ ] Do it\n- [ ] Commit: `\"surf: check\"`\n\n**Test checkpoint:** `true`\n",
+                encoding="utf-8",
+            )
+            (_sroot / "todo" / "implementation-plan.md").write_text(
+                "# Plan\n\n### Phase 0 -- Surf\n\n| ✔ | Section | Deliverable | Days |\n"
+                "| :-: | :-----: | ----------- | :--: |\n| [ ] | `D95 T01 §1` | Check surface | 1 |\n",
+                encoding="utf-8",
+            )
+            _prev_td, _prev_pl = TODO_DIR, PLAN
+            _buf = _io.StringIO()
+            try:
+                TODO_DIR, PLAN = _sroot / "todo", _sroot / "todo" / "implementation-plan.md"
+                with _ctx.redirect_stdout(_buf), _ctx.redirect_stderr(_buf):
+                    _rc = cmd_validate(argparse.Namespace())
+            finally:
+                TODO_DIR, PLAN = _prev_td, _prev_pl
+            return _rc, _buf.getvalue()
+
+        _rc, _out = _surf_validate("**Surface:** no\n")
+        check("surface: Surface: no passes", _rc, 0)
+        _rc, _out = _surf_validate("> **Surface:** no\n")
+        check("surface: quoted Surface: no passes", _rc, 0)
+        _full_surf = (
+            "**Surface:** yes\n"
+            "**Fidelity:** docs/design/mockup.md#result-card\n"
+            "**Design:** docs/design/mockup.md#result-card -- states: all -- themes: n/a (tokens) -- density: n/a (fixed)\n"
+            "**Job:** render card\n"
+            "**Treatment:** fluent tokens\n"
+            "**Chrome:** taskpane frame\n"
+        )
+        _rc, _out = _surf_validate(_full_surf)
+        check("surface: complete Surface: yes passes", "without '**" not in _out and "has no '**Surface:**'" not in _out, True)
+        _rc, _out = _surf_validate("")
+        check("surface: missing Surface fails", (_rc != 0, "has no '**Surface:**' line" in _out), (True, True))
+        _rc, _out = _surf_validate("**Surface:** maybe\n")
+        check("surface: invalid Surface fails", (_rc != 0, "must be 'yes' or 'no'" in _out), (True, True))
+        _rc, _out = _surf_validate("**Surface:**\n")
+        check("surface: empty Surface fails", (_rc != 0, "has empty '**Surface:**' value" in _out), (True, True))
+        _rc, _out = _surf_validate("**Surface:** no\n**Surface:** no\n")
+        check("surface: duplicate Surface fails", (_rc != 0, "has duplicate '**Surface:**' lines" in _out), (True, True))
+        for _fld in SURFACE_REQUIRED:
+            _rc, _out = _surf_validate(re.sub(rf"\*\*{_fld}:\*\*[^\n]*\n", "", _full_surf))
+            check(f"surface: Surface: yes missing {_fld} fails", (_rc != 0, f"without '**{_fld}:**'" in _out), (True, True))
+            _rc, _out = _surf_validate(re.sub(rf"\*\*{_fld}:\*\*[^\n]*\n", f"**{_fld}:**\n", _full_surf))
+            check(f"surface: Surface: yes empty {_fld} fails", (_rc != 0, f"has empty '**{_fld}:**' value" in _out), (True, True))
+            _rc, _out = _surf_validate(_full_surf + f"**{_fld}:** extra\n")
+            check(f"surface: Surface: yes duplicate {_fld} fails", (_rc != 0, f"has duplicate '**{_fld}:**' lines" in _out), (True, True))
+        _rc, _out = _surf_validate("**Surface:** no\n**Fidelity:** docs/design/mockup.md#result-card\n")
+        check("surface: Surface: no contradicting Fidelity fails", (_rc != 0, "is '**Surface:** no' but '**Fidelity:**' names a surface" in _out), (True, True))
+        _rc, _out = _surf_validate(
+            "**Surface:** yes\n**Fidelity:** no surface of its own\n**Job:** x\n**Treatment:** y\n**Chrome:** z\n"
+        )
+        check("surface: Surface: yes contradicting exempt Fidelity fails", (_rc != 0, "says it has no surface" in _out), (True, True))
 
     finally:
         TODO_DIR, PLAN, SKILLS_DIR = saved_todo_dir, saved_plan, saved_skills

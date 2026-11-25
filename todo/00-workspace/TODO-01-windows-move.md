@@ -61,6 +61,9 @@ depends_on: []
 
 ## 1. Point Every URL at the Gemail Pages Path and Redeploy
 
+
+**Surface:** no
+
 The operator's first priority (2026-09-27: "Plan it as D00 T01 §1"). Every installed copy of the add-in is broken because GitHub Pages does not redirect a renamed repository's site. This section fixes the URLs the build writes and the dev patch, deploys the dev build, and proves both paths serve; the production deploy is the operator's dispatch (`D99 T01 §2`), and users whose installed manifest still names `/ai-email-writer/` are covered by the redirect stub (`D01 T01 §7`). Names and display strings do not change here: that is the rename domain.
 
 - [ ] Set `urlProd` in `webpack.config.js` to `https://rizonesoft.github.io/Gemail/`. Done when: `grep -c "rizonesoft.github.io/Gemail/" webpack.config.js` prints `1` and `npm run build` writes `dist/manifest.xml` in which `grep -c ai-email-writer dist/manifest.xml` prints `0`.
@@ -74,6 +77,9 @@ The operator's first priority (2026-09-27: "Plan it as D00 T01 §1"). Every inst
 **Test checkpoint:** after the push, the four dev URLs above return `200` and the deployed dev manifest contains no `ai-email-writer`; `npm run build` locally writes a `dist/manifest.xml` with `0` occurrences of `ai-email-writer` and every `https://rizonesoft.github.io/Gemail/` URL it names exists under `dist/` (checked by a one-line loop over the URLs with `test -f`). The production URLs are proven by `D99 T01 §2` after the operator's dispatch. Cheaper substitute that fails: editing only `webpack.config.js`, which leaves the deployed dev manifest pointing at the dead path and fails the `grep -c` on it.
 
 ## 2. Trust the Dev Certificates and Provision a Windows Clone
+
+
+**Surface:** no
 
 The add-in is served from `https://localhost:3000` during development, and Outlook refuses a page whose certificate Windows does not trust. The certificates were trusted inside WSL, so on Windows nothing sideloads. `tools/provision.ps1` (written 2026-09-27 at the port) checks and repairs every leg a Windows clone needs; this section proves it on this machine and in the docs.
 
@@ -89,6 +95,9 @@ The add-in is served from `https://localhost:3000` during development, and Outlo
 
 ## 3. Normalize Line Endings After the Move
 
+
+**Surface:** no
+
 The clone moved from WSL (LF) to Windows with `core.autocrlf=true`, so working-tree files check out CRLF, and the ported tooling expects LF for Python, PowerShell, hooks, Markdown, and JSON. `.gitattributes` (written 2026-09-27) pins those types to LF; the index still holds whatever each file was committed with. This section renormalizes once, in its own commit, so later diffs carry no line-ending noise.
 
 - [ ] Stage `.gitattributes` and run `git add --renormalize .`. Done when: `git ls-files --eol | grep -c 'i/crlf'` prints `0`.
@@ -100,6 +109,9 @@ The clone moved from WSL (LF) to Windows with `core.autocrlf=true`, so working-t
 
 ## 4. Pin Node and Prune Dev Dependencies
 
+
+**Surface:** no
+
 Nothing records which Node the project builds with, and the inventory of 2026-09-27 found four dev dependencies nothing references (`file-loader`, `source-map-loader`, `os-browserify`, `process`) and `ts-jest` at major 29 beside `jest` at major 30. This section pins Node and removes what is proven unused.
 
 - [x] Add `"engines": { "node": ">=22 <25" }` to `package.json` and a `.nvmrc` containing `22`, and add `engine-strict=true` to a new `.npmrc`. Done when: `npm ci` under the installed Node exits `0`, and `node -e "process.exit(require('./package.json').engines ? 0 : 1)"` exits `0`. **Shipped:** `2607bfb` (operator request 2026-09-27, shipped ahead of the row; the row still stamps through `review-todo-section`): `engines.node` `>=22 <25`, `.nvmrc` `22`, `.npmrc` `engine-strict=true`; `npm ci` and `npm run build` exit 0 under Node 24.14.1.
@@ -110,6 +122,9 @@ Nothing records which Node the project builds with, and the inventory of 2026-09
 **Test checkpoint:** `npm ci && npm run build && npx jest --ci` exits `0` with 35 tests passing; `npm ls file-loader source-map-loader os-browserify process` prints `(empty)`; with `engine-strict=true`, `npm ci` under a Node 18 binary (for example `npx -p node@18 npm ci --dry-run`) exits non-zero naming the `engines` range. Cheaper substitute that fails: a README line naming the Node version, which the Node 18 probe does not trip.
 
 ## 5. VS Code Workspace for Windows and New Outlook
+
+
+**Surface:** no
 
 The `.vscode/` folder came from the Office add-in template and targets classic desktop hosts Gemail does not support (Excel, PowerPoint, Word, and classic Outlook). New Outlook runs the add-in in Edge WebView2, which VS Code attaches to over the Edge debug protocol.
 

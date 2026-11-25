@@ -65,6 +65,9 @@ depends_on: []
 
 ## 1. Type Check Clean
 
+
+**Surface:** no
+
 Nothing type-checks the product today: webpack strips types through Babel, and `tsc --noEmit` fails before it reaches `src/` because `target: es5` cannot read the private identifiers in `@google/genai`'s dependencies. The code already uses ES2017 APIs (`Object.entries` in `src/features/settings.ts` and `src/taskpane/taskpane.ts`), so the `lib` is wrong as well as the target. Babel still owns the emitted JavaScript through `.browserslistrc`; `tsconfig.json` only has to describe the code truthfully.
 
 - [x] In `tsconfig.json`, set `"target": "ES2020"`, `"lib": ["ES2020", "DOM", "DOM.Iterable"]`, `"module": "ESNext"`, `"moduleResolution": "bundler"`, and `"noEmit": true`, and remove `"jsx"`, `"experimentalDecorators"`, `"outDir"`, and `"sourceMap"`. Done when: `node -e "JSON.parse(require('fs').readFileSync('tsconfig.json','utf8'))"` exits 0 and none of the removed keys remain. **Shipped:** `2607bfb` (operator request 2026-09-27, shipped ahead of the row; the row still stamps through `review-todo-section`). **Corrected 2026-09-27:** the `ts-node` block also gained `module: CommonJS` and `moduleResolution: node` so `npm run test:live` keeps working under `module: ESNext`, and `skipLibCheck` was added for the one remaining error, `@google/genai`'s typings importing its optional peer `@modelcontextprotocol/sdk` (the SDK leaves in `D02 T02 §6`); it sits beside the target and lib fix, not instead of it.
@@ -78,6 +81,9 @@ Nothing type-checks the product today: webpack strips types through Babel, and `
 
 ## 2. Prettier Pass Over the Tree
 
+
+**Surface:** no
+
 971 of the 1204 lint problems are `prettier/prettier` formatting, all auto-fixable. Landing them as one mechanical commit, separate from any hand edit, keeps later diffs readable and lets `git blame --ignore-rev` skip it. It runs after the line-ending renormalization so Prettier and Git agree on LF.
 
 - [x] Run `npm run lint:fix` and confirm the only rules it changed are formatting: `npm run lint` afterwards reports zero `prettier/prettier` problems. Done when: the before and after problem totals are quoted in the commit body (1204 before; 233 or fewer after). **Shipped:** `d150913` (operator request 2026-09-27, shipped ahead of the row; the row still stamps through `review-todo-section`): 1204 problems before; 0 `prettier/prettier` after.
@@ -88,6 +94,9 @@ Nothing type-checks the product today: webpack strips types through Babel, and `
 **Test checkpoint:** `npm run lint 2>&1 | grep -c prettier/prettier` prints `0`; `npx jest --ci` passes 35 tests; `npm run build` exits 0; `.git-blame-ignore-revs` names the formatting commit. Cheaper substitute that fails: disabling the `prettier/prettier` rule in the lint config, which drops the count to zero without formatting anything and leaves `npx prettier --check src` failing.
 
 ## 3. Lint Errors to Zero
+
+
+**Surface:** no
 
 After the Prettier pass, the remaining problems measured on 2026-09-27 are 224 `no-undef`, 6 `@typescript-eslint/no-unused-vars`, and 3 `no-useless-escape`. The `no-undef` hits are false positives: the bundled `office-addin-lint` config does not declare browser or Jest globals, and typescript-eslint recommends turning `no-undef` off for TypeScript because the compiler already checks undefined names. The repository's `.eslintrc.json` has been dead since ESLint 9; `office-addin-lint` reads a project `eslint.config.mjs` when one exists (`node_modules/office-addin-lint/lib/lint.js` line 33).
 
@@ -101,6 +110,9 @@ After the Prettier pass, the remaining problems measured on 2026-09-27 are 224 `
 
 ## 4. CI Build Workflow
 
+
+**Surface:** no
+
 The only workflow that builds the product is `deploy.yml`, and it deploys without running a single check, so a red tree reaches `/Gemail/dev/` on every push. `process-todo-section` reads CI back after each SHIP push with `python scripts/review_prompt.py ci-wait <sha> --workflow build --workflow-path .github/workflows/build.yml`, which needs a workflow named `build`.
 
 - [x] Create `.github/workflows/build.yml` with `name: build`, triggered on `push` and `pull_request` to `main` and on `workflow_dispatch`, one `ubuntu-latest` job that runs `actions/checkout`, `actions/setup-node` with `node-version-file: .nvmrc` and `cache: npm`, then `npm ci`, `npm run build`, `npm run typecheck`, `npm run lint`, `npx jest --ci`, and `npm run validate`. Done when: `python -c "import sys,re; t=open('.github/workflows/build.yml').read(); sys.exit(0 if re.search(r'^name: build$', t, re.M) else 1)"` exits 0 and every command above appears in it. **Shipped:** `35fd3d5` (operator request 2026-09-27, shipped ahead of the row; the row still stamps through `review-todo-section`), with two extra steps for `D07 T01 §3`: `npm ci --prefix tools/design` and `node tools/design/icons.mjs --check`.
@@ -113,6 +125,9 @@ The only workflow that builds the product is `deploy.yml`, and it deploys withou
 **Test checkpoint:** the `build` run for the SHIP commit concludes `success` with all six steps executed (`gh run view <id> --json jobs --jq '.jobs[0].steps[].name'`); the following `deploy` run's event is `workflow_run`; a scratch branch pushed with a deliberate lint error (`const unused = 1;` in `src/prompts/builder.ts`) opens a pull request whose `build` check fails at the lint step and triggers no deploy. Cheaper substitute that fails: adding `npm test` to `deploy.yml`, which still deploys when lint or the type check is red and gives `ci-wait` no `build` workflow to read.
 
 ## 5. Strict TypeScript
+
+
+**Surface:** no
 
 With the type check running in CI, `strict` can be turned on without the next edit silently undoing it. Strict null checks matter here because Office.js returns `null` or `undefined` for fields the item does not have in the current mode (a read item has no `body.setAsync`, a compose item has no string `subject`).
 

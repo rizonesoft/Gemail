@@ -73,6 +73,9 @@ depends_on: []
 
 ## 1. A Provider-Neutral AI Facade
 
+
+**Surface:** no
+
 Features should not know which provider answers them. The facade keeps today's call shape (`generateText(prompt, options)`, `generateJson(prompt, options)`), adds `streamText()`, maps OpenRouter's errors to one `AiError` type the UI can message, and reads the key and model from settings at call time. Reading at call time is what fixes the ribbon: `commands.html` is a separate runtime that never ran the task pane's start-up, so a client created at start-up never existed there.
 
 - [ ] Create `src/services/ai.ts` exporting `generateText(prompt, { model, temperature, maxTokens, systemInstruction, signal })`, `generateJson<T>(prompt, { schema, name, model, temperature, maxTokens, systemInstruction, signal })`, and `streamText(prompt, options)` (an `AsyncGenerator` of text deltas that returns the finish reason and usage), each building `messages` (a `system` message from `systemInstruction`, then the `user` prompt) and calling `chat()`, `chatJson()`, or `streamChat()` from `src/services/openrouter.ts`. Done when: `npx tsc --noEmit` exits `0` and `src/services/ai.test.ts` asserts the `messages` array for a call with and without `systemInstruction`.
@@ -84,6 +87,9 @@ Features should not know which provider answers them. The facade keeps today's c
 **Test checkpoint:** `npx jest src/services/ai.test.ts` passes, with `fetch` mocked to replay `src/services/__fixtures__/openrouter/chat-completion.json` (the facade returns the fixture's content), `chat-stream.sse` (`streamText` yields the recorded deltas), and `error-402.json` (`AiError` with `INSUFFICIENT_CREDITS`, not retryable); `madge` reports no cycle through `settings.ts`. Cheaper substitute that fails: re-exporting `openrouter.ts` functions under the old names, which leaves callers catching `OpenRouterError` codes and fails the table-driven mapping test.
 
 ## 2. Repoint Every Caller
+
+
+**Surface:** no
 
 Every call site moves to the facade in one section, so there is never a build with half the features on Gemini. The options each call passes today (temperature, token budget, model) are carried over as they are; §8 re-derives the budgets afterwards.
 
@@ -101,6 +107,9 @@ Every call site moves to the facade in one section, so there is never a build wi
 
 ## 3. OpenRouter Settings and the Gemini Key Migration
 
+
+**Surface:** no
+
 A Google key cannot authenticate to OpenRouter, so it must not sit in the key field looking valid. The migration clears it once, tells the user why in plain words, and keeps everything else. Model ids change shape (`gemini-3-flash-preview` becomes an OpenRouter id such as `google/gemini-3-flash-preview`), and the defaults are chosen from the live catalogue on the day this section ships (operator decision: "Decide at build time").
 
 - [ ] Replace `isValidApiKeyFormat` in `src/taskpane/taskpane.ts` with `isOpenRouterKey(key)` in `src/features/settings.ts`: `^sk-or-(v1-)?[A-Za-z0-9_-]{20,}$`, checked against the format of a key created at https://openrouter.ai/keys on the day, with the example (redacted) in the test. Done when: tests accept a redacted real-format key and reject an `AIza...` key and an empty string.
@@ -114,6 +123,9 @@ A Google key cannot authenticate to OpenRouter, so it must not sit in the key fi
 **Test checkpoint:** `npx jest src/features/settings.test.ts` passes the new named tests alongside the D01 T01 §5 migration tests; a browser profile seeded from a committed fixture of 1.3.2 storage (with an `AIza...` key and `gemini-3-flash-preview`) opens a sideloaded dev build with an empty key field, the notice shown once, the tone, rules, and templates intact, and the model set to its `google/...` id. Cheaper substitute that fails: keeping the Google key and letting the first request fail with 401, which the seeded-profile check catches because the key field is not empty and no notice appears.
 
 ## 4. The Model Picker
+
+
+**Surface:** yes
 
 The picker replaces six hard-coded Gemini options with the live OpenRouter catalogue. Hundreds of models make a plain `<select>` unusable, so the picker leads with the recorded defaults, groups by provider, filters as the user types, and shows what a user needs to choose: context window and price.
 
@@ -138,6 +150,9 @@ The picker replaces six hard-coded Gemini options with the live OpenRouter catal
 
 ## 5. Test Connection Through the Key Endpoint
 
+
+**Surface:** yes
+
 Test Connection today spends a request ("Say hello in one word.") and replaces the live client with whatever is typed, saved or not. The key endpoint answers the question without spending anything and tells the user how much credit is left.
 
 **Fidelity:** Gemail Settings panel, API key row and `#test-connection-result` -- docs/captures/taskpane/test-connection/. Message wording follows the Status and errors rule.
@@ -159,6 +174,9 @@ Test Connection today spends a request ("Say hello in one word.") and replaces t
 
 ## 6. Remove Google Gemini
 
+
+**Surface:** no
+
 With every caller on the facade, the Gemini SDK and its code go. Removing `@google/genai` also removes the `google-auth-library` type errors that keep `tsc --noEmit` red on 2026-09-27, if D00 T02 §1 has not already worked around them.
 
 - [ ] `npm uninstall @google/genai`, then delete `src/services/gemini.ts` and `src/services/gemini.test.ts`. Done when: `npm ls @google/genai` prints `(empty)` and `grep -rn "gemini" src --include=*.ts -il` lists no file except those whose only matches are `google/gemini-*` model ids.
@@ -172,6 +190,9 @@ With every caller on the facade, the Gemini SDK and its code go. Removing `@goog
 **Test checkpoint:** `grep -rn "@google/genai\|services/gemini\|GEMINI_API_KEY\|initGeminiClient" src scripts package.json` prints nothing; `npx tsc --noEmit` shows no `google-auth-library` error; `npx jest --ci` passes; `npm run test:live` prints a streamed reply and a cost line. Cheaper substitute that fails: leaving `@google/genai` installed "for later", which the `npm ls` check and the grep catch.
 
 ## 7. Provider Copy in the UI and Docs
+
+
+**Surface:** yes
 
 The settings panel and the documents still describe Google Gemini and Google AI Studio. After the cutover they describe OpenRouter truthfully: where the key comes from, where the email text goes (to OpenRouter and on to the provider serving the chosen model), and what that costs.
 
@@ -196,6 +217,9 @@ The settings panel and the documents still describe Google Gemini and Google AI 
 
 ## 8. Reasoning and Token Budgets
 
+
+**Surface:** no
+
 Reasoning models spend hidden tokens that count against `max_tokens`; when they use the whole budget, the reply is empty with `finish_reason: "length"` (https://openrouter.ai/docs/guides/reasoning-tokens). Gemini's JSON call disabled thinking with `thinkingBudget: 0`; OpenRouter's equivalent is the `reasoning` parameter. The budgets each feature passes today (for example 256 tokens for a brief summary) were set for Gemini and are re-derived here from measurement.
 
 **Needs:** OpenRouter API key (live test)
@@ -209,6 +233,9 @@ Reasoning models spend hidden tokens that count against `max_tokens`; when they 
 **Test checkpoint:** `npx jest src/services/ai.test.ts` passes the reasoning and truncation tests; `npx ts-node scripts/measure-budgets.ts` rerun on the day of review produces no feature whose measured visible output exceeds its budget; `docs/dev/token-budgets.md` exists with the measurements. Cheaper substitute that fails: raising every budget to 8192, which the measurement table exposes as untied to evidence and which leaves reasoning on for JSON calls, failing the request-body test.
 
 ## 9. Privacy Routing Setting
+
+
+**Surface:** yes
 
 OpenRouter routes a request to any provider serving the model, including providers that may store prompts. `provider.data_collection: "deny"` restricts routing to providers that do not (https://openrouter.ai/docs/guides/routing/provider-routing). The operator chose to offer the filter off by default (2026-09-27: "No telemetry, ZDR off"), because turning it on narrows the models and providers available.
 

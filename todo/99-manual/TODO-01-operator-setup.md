@@ -56,6 +56,9 @@ depends_on: []
 
 ## 1. Fund an OpenRouter Key for Development
 
+
+**Surface:** no
+
 The contract fixtures of `02-openrouter` are recorded from the real endpoint, and the live smoke calls it; both need a key only the owner can buy. Users bring their own keys; this one is for development and is never shipped, logged, or committed.
 
 **Requires:** operator -- buying OpenRouter credits and creating a key needs the owner's OpenRouter account and payment method
@@ -69,6 +72,9 @@ The contract fixtures of `02-openrouter` are recorded from the real endpoint, an
 
 ## 2. Dispatch the Production Deploy
 
+
+**Surface:** no
+
 Production deploys only on the operator's dispatch (operator decision 2026-09-27). Until it runs after `D00 T01 §1`, installed users keep loading a manifest that names the dead path.
 
 **Requires:** operator -- `workflow_dispatch` with `deploy_prod` is the owner's release decision on the `rizonesoft/Gemail` repository
@@ -80,6 +86,9 @@ Production deploys only on the operator's dispatch (operator decision 2026-09-27
 **Test checkpoint:** the three production URLs return `200` and the production manifest names no `ai-email-writer`; a fresh sideload of `https://rizonesoft.github.io/Gemail/manifest.xml` in Outlook on the web opens the task pane. Cheaper substitute that fails: relying on the dev deploy, which serves `/Gemail/dev/` and leaves the production manifest naming the dead path.
 
 ## 3. Create the Legacy Redirect Repository
+
+
+**Surface:** no
 
 Users who installed from the old manifest file keep its URLs forever (a sideloaded manifest is not re-fetched), so their Outlook asks `https://rizonesoft.github.io/ai-email-writer/taskpane.html`. GitHub Pages serves that path again only from a repository named `ai-email-writer`; `D01 T01 §7` writes the same-origin redirect stub it serves.
 
@@ -95,6 +104,9 @@ Users who installed from the old manifest file keep its URLs forever (a sideload
 
 ## 4. Sign In the Codex CLI
 
+
+**Surface:** no
+
 Every review slot in `.conclave/panel.toml` runs through the `codex` CLI, and there are no fallback slots: a signed-out CLI parks every stamp. `D00 T03 §2` checks the sign-in first and stops when it is missing.
 
 **Requires:** operator -- signing in needs the owner's ChatGPT or OpenAI account
@@ -106,6 +118,9 @@ Every review slot in `.conclave/panel.toml` runs through the `codex` CLI, and th
 **Test checkpoint:** `codex login status` prints a signed-in line and `python scripts/panel_slots.py validate` exits 0. Cheaper substitute that fails: an API key exported in one shell, which the next session does not inherit and `codex login status` does not report.
 
 ## 5. Gemail Artwork
+
+
+**Surface:** no
 
 The name changes in `01-rebrand`, and the pictures now carry the new one: on 2026-11-15 the operator approved the Fluent Native design, whose letter-with-spark app icon is committed as `assets/icons/src/app/gemail.svg` (with every ribbon and menu source beside it), and `node tools/design/brand.mjs` rendered a Gemail README banner (`assets/banner.png`, 1280 x 420) and social preview (`assets/social-preview.png`, 1280 x 640) from `assets/brand/*.svg` around that icon. What is left is the owner's: look at the two pictures, replace them if they are not right, and upload the social preview. **Corrected 2026-11-15:** was "the pictures carry the old one ... Artwork is a taste call", with the logo and banner still to be made.
 
@@ -120,6 +135,9 @@ The name changes in `01-rebrand`, and the pictures now carry the new one: on 202
 
 ## 6. Test Mailboxes in New Outlook and on the Web
 
+
+**Surface:** no
+
 Gemail supports new Outlook and Outlook on the web (operator decision 2026-09-27: "New Outlook + web"). Driven runs and captures need a mailbox in each, signed in with an account that allows sideloading custom add-ins.
 
 **Requires:** operator -- the Microsoft 365 or Outlook.com accounts and their sign-in belong to the owner
@@ -133,6 +151,9 @@ Gemail supports new Outlook and Outlook on the web (operator decision 2026-09-27
 
 ## 7. Screen Reader Pass
 
+
+**Surface:** no
+
 `05-quality` gives every control a name, the tab bar its semantics, and the pane its live regions, and proves them with DOM assertions. Whether a person using a screen reader can actually draft a reply is a human judgment no assertion replaces.
 
 **Requires:** operator -- a screen reader pass needs a person listening to Narrator and NVDA, which no agent session can do
@@ -145,6 +166,9 @@ Gemail supports new Outlook and Outlook on the web (operator decision 2026-09-27
 **Test checkpoint:** `docs/dev/screen-reader-pass.md` records both readers with versions and a verdict per step, and every failing step names the section it was filed against. Cheaper substitute that fails: an automated axe run, which checks markup and cannot hear whether the streamed reply is announced.
 
 ## 8. Update Organization Deployments
+
+
+**Surface:** no
 
 Organizations that deployed the add-in through the Microsoft 365 admin center point it at a manifest URL. After 2.0.0 ships, deployments that still name `/ai-email-writer/manifest.xml` must be repointed to `/Gemail/manifest.xml`.
 

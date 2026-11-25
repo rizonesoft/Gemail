@@ -67,6 +67,9 @@ depends_on: []
 
 ## 1. Accept Changes Replaces Only What Was Improved
 
+
+**Surface:** yes
+
 The worst defect in the import: improving one sentence and accepting the change deletes the rest of the email. The operator's rule for writes into mail (`AGENTS.md`, "The user's mail first") is a preview, an explicit click, and a way back. This section makes Accept write only what was improved, snapshots the body before any write, and adds a one-step restore. When Outlook refuses the write (read mode, or an item the add-in has no write permissions on), the refusal is reported and nothing is written.
 
 **Fidelity:** Gemail task pane Improve (the diff card, **Replace selection** in the action bar, the undo confirmation, the whole-body confirmation) -- docs/captures/taskpane/improve/. The states match the Improve artboard render. **Corrected 2026-11-15:** was "Accept Changes keeps its place; Restore original appears beside it after an accept"; in the Fluent Native design the accept action is **Replace selection** (or **Replace message** for the whole body) in the action bar of `D03 T04 §6`, and the way back is **Undo** in the undo confirmation at the top of the content. Wherever this section says Accept or **Restore original**, those are the controls.
@@ -97,6 +100,9 @@ The worst defect in the import: improving one sentence and accepting the change 
 
 ## 2. Include Original Is Honored
 
+
+**Surface:** no
+
 The Reply panel shows an **Include original** checkbox, checked by default, that changes nothing. Outlook's own reply form already quotes the original message, so the checkbox cannot mean "quote it in the reply". The useful and privacy-respecting meaning is whether the original body is sent to the model. Default recorded here, cost of changing it is one label and one prompt branch: unchecked sends only the sender and subject, and the label becomes "Send the original message to the AI".
 
 - [ ] Rename the label text beside `#reply-include-original` in `src/taskpane/taskpane.html` to "Send the original message to the AI" and add a one-line hint under it ("Unchecked: the AI sees only the sender and subject."). Done when: `grep -c "Send the original message to the AI" src/taskpane/taskpane.html` prints `1`.
@@ -107,6 +113,9 @@ The Reply panel shows an **Include original** checkbox, checked by default, that
 **Test checkpoint:** `npx jest src/features/draft-reply.test.ts` passes the `false`, `true`, regenerate, and refine cases; deleting the `includeOriginal` branch fails the `false` case. Cheaper substitute that fails: removing the checkbox, which passes nothing here and leaves a privacy choice the operator can reasonably want unoffered; the label test fails on it.
 
 ## 3. Refine Starts from the Edited Preview
+
+
+**Surface:** no
 
 The Draft and Reply previews are editable, and users fix a name or a date there before asking for "shorter" or "friendlier". Refine then works from the model's original text and silently undoes the user's edits.
 
@@ -119,6 +128,9 @@ The Draft and Reply previews are editable, and users fix a name or a date there 
 
 ## 4. Rules Reach Refine Prompts; Improve Honors Its Focus
 
+
+**Surface:** no
+
 The user's rules (no placeholders, no signature, keep short, and the custom rules) shape first drafts and replies but vanish on refine, so a refinement can reintroduce a signature the user banned. Separately, **Make Concise** still asks the model to fix grammar and keep the same length, because the Improve prompt carries fixed requirements for every focus.
 
 - [ ] Append `buildRulesText()` from `src/features/settings.ts` to the refine prompts in `src/features/draft-email.ts` and `src/features/draft-reply.ts`, through the same `buildPrompt(..., true)` path the first drafts use. Done when: feature tests with the `noSignature` rule on assert the refine prompt contains that rule's text.
@@ -129,6 +141,9 @@ The user's rules (no placeholders, no signature, keep short, and the custom rule
 **Test checkpoint:** `npx jest src/features src/prompts src/commands` passes the rules-in-refine, per-focus, and ribbon-parity tests; removing the rules from the reply refine fails its test. Cheaper substitute that fails: adding "follow the user's rules" as prose to the refine prompt, which carries no rule text and fails the `noSignature` assertion.
 
 ## 5. Honest Thread Reading
+
+
+**Surface:** no
 
 Summarize and Extract present themselves as thread tools, but `getConversationMessages` returns only the open message, and a try and catch "fallback" reads the same message again. The honest scope, without Microsoft Graph (out of scope: no server and no extra sign-in), is the open message plus the replies quoted inside its body. This section removes the pretense and states the scope in the UI.
 
@@ -141,6 +156,9 @@ Summarize and Extract present themselves as thread tools, but `getConversationMe
 **Test checkpoint:** `npx jest src/features src/services` passes the single-read and read-failure tests; `grep -rn "getConversationMessages\|Fallback: read only the current email\|Fallback to current email" src` prints nothing; the two intro lines are present. Cheaper substitute that fails: relabeling the panels without removing the fallbacks, which the single-read test fails.
 
 ## 6. Classic Outlook Is Turned Away
+
+
+**Surface:** yes
 
 The operator discontinued classic Outlook for Windows on 2026-11-15 ("Outlook classic is giving us alot of issues, so discontinue the outlook classic plugin"). Until then it was unsupported but still loaded: the XML manifest's `DesktopFormFactor` covers classic Outlook, new Outlook, and Outlook on the web alike, and no manifest element separates them, so the add-in itself has to refuse. `Office.context.mailbox.diagnostics.hostName` is `Outlook` in classic Outlook on Windows and on Mac, `newOutlookWindows` in new Outlook on Windows, and `OutlookWebApp` on the web; `Office.context.diagnostics.platform` is `PC` only on Windows. Classic is therefore `hostName === "Outlook"` on platform `PC`, and Outlook on Mac (supported) is the same host name on platform `Mac`. This section must not turn away Mac, new Outlook, or the web, and must not call the model or read the message in classic. Source: https://learn.microsoft.com/javascript/api/outlook/office.diagnostics
 
