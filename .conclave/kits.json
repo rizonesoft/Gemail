@@ -22,7 +22,11 @@
     },
     ".claude/rules/claude-output-and-safety.md": {
       "kit": "base",
-      "sha256": "fc72eae5ee55ada7e7fdc40ec1fb497cf8618c85ff773625360bedbe5e27ee78"
+      "sha256": "6046178de08cdaaad8fdc93418f60efefbc8880fe0f9040f02ea8fdc0828c9bc"
+    },
+    ".claude/settings.json": {
+      "kit": "todo",
+      "sha256": "885269c2d5e2ea5643bb28c47f002c34cca343360eea4f6b1498f7f25ebe2d9d"
     },
     ".claude/skills/authoring-skills/SKILL.md": {
       "kit": "base",
@@ -40,6 +44,10 @@
       "kit": "base",
       "sha256": "8e006ccd58132dfec856961b1b2a728b6da32de725ffcbd396d7bf58558e0924"
     },
+    ".claude/skills/project-launchers/SKILL.md": {
+      "kit": "launchers",
+      "sha256": "3c3cd0cc84503ac713e7682a60231f6d9ae0cd30f118b2aebe20a02317dcddcb"
+    },
     ".claude/skills/unattended-run/SKILL.md": {
       "kit": "unattended",
       "sha256": "ba77ec74b61be4fb66bde78462a70f4c2dca3d43cdcbf1427c905b6170076846"
@@ -47,6 +55,22 @@
     ".claude/skills/web-toolchain/SKILL.md": {
       "kit": "toolchain-web",
       "sha256": "22d65597d48f39fc09b36ab8109d4abf6ef9ac87c6a7463d977bf5dc3198dcc0"
+    },
+    ".conclave/.gitignore": {
+      "kit": "base",
+      "sha256": "a290913967c7e58b66225fd192d1978fb47ef817cd9f2957ecc90810e8948842"
+    },
+    ".conclave/launchers.json": {
+      "kit": "launchers",
+      "sha256": "fcae8e59d0a5ae42e9957aa574a16ed81d35a24649ce274edc0227950f2c0317"
+    },
+    ".conclave/local.example.toml": {
+      "kit": "base",
+      "sha256": "c31df2126d2d45dfc9e7b7281f8ffbfe1bef862f5c962a8f065008cee835fb2b"
+    },
+    ".conclave/local_settings.py": {
+      "kit": "base",
+      "sha256": "f92640f9813f253875139298da1e1e20259275f1be21cc5383d4b81a1de66eac"
     },
     ".conclave/toolchain-web.json": {
       "kit": "toolchain-web",
@@ -58,7 +82,19 @@
     },
     "docs/agent-skills-and-rules-structure.md": {
       "kit": "base",
-      "sha256": "8254e2aa6561e206fd4ef83d77bf99ca363af0a18fd04bb64d8e610de84bc506"
+      "sha256": "82e7937cd3a6a2a7af0ab453a75d2c11d99222170b9cfcc1807db402ec015373"
+    },
+    "docs/design-check-prompt.md": {
+      "kit": "todo",
+      "sha256": "2252b9562da5811ddd11978828ca0cf38d790f53664927866d901a139027ca62"
+    },
+    "docs/launchers.md": {
+      "kit": "launchers",
+      "sha256": "a9b00b4093b69999cfec1966e53660cf4483150389bc468eb8922ae6dc9efbe9"
+    },
+    "docs/todo-workflow.md": {
+      "kit": "todo",
+      "sha256": "cfa7be8dd2f3a87b55d1b711f4b5e7b9ffba1dc59aaa14bc3dcc766c688a84bd"
     },
     "docs/toolchain-web.md": {
       "kit": "toolchain-web",
@@ -70,31 +106,75 @@
     },
     "docs/unattended-run.md": {
       "kit": "unattended",
-      "sha256": "84e9e9a95303867e080e9b9cebc924af3da92b3898b4a69967b24c6c67bbbbae"
+      "sha256": "6e305c31e973e259b92aa55e20f000c669c3e04902bd6cbd234664eb793e2b71"
     },
     "scripts/campaign-icon.py": {
-      "kit": "unattended",
-      "sha256": "c69424284585adead0cd8ca6bf4af2a1c345de6de69bc628d1cb8908b1304947"
+      "kit": "launchers",
+      "sha256": "43faee0efd7c47781bd932647bc170e92c6bfb941c24e0224f055cdcf3f67517"
+    },
+    "scripts/ci_status.py": {
+      "kit": "todo",
+      "sha256": "7d18d4061f61e89d98bfb03670a8f194549b823d1083e5e86c090cecf03a2026"
+    },
+    "scripts/codex-campaign-hook.py": {
+      "kit": "todo",
+      "sha256": "b11e79e49a9aa484587f1c5ffa8155388639c50c814359f06b42a8f28019c27b"
+    },
+    "scripts/codex-hook-trust.py": {
+      "kit": "todo",
+      "sha256": "950c3232aa055056d00f9cd14facdda655b4ac23552de28f743de4e4ba080e54"
+    },
+    "scripts/hooks/pre-commit": {
+      "kit": "todo",
+      "sha256": "48eb44db5ddae84cd825328681ea6303223fa73d8204cb94e040b779831400f2"
+    },
+    "scripts/lib/ShellLink.cs": {
+      "kit": "launchers",
+      "sha256": "581e2afc26e80d89020830b19d3238dfef87b01ca5dd4222e48e928ad265bd05"
+    },
+    "scripts/lib/launchers.py": {
+      "kit": "launchers",
+      "sha256": "7860537e5f7d1113cb3a3e90d76a792ae817b903becf7bbb702a96c0c450557b"
     },
     "scripts/lib/todo_graph.py": {
       "kit": "todo",
-      "sha256": "d41ce27e5c4f9e395bf761c336440204b50bf407e7e291c16235c3fa76a9289c"
+      "sha256": "393eca15342de6ac6d78e316141994727b568710687432e2ddbcfc5728c4eb91"
     },
     "scripts/lib/unattended.py": {
       "kit": "unattended",
-      "sha256": "5f35092ffd5adb0455dbc4f8531db4918b92b7a62e237ce12ed44bfe92f500e4"
+      "sha256": "519968e628509dc6408ca342791875d35f1eebd3955a9040f25f43a8f05b6f39"
+    },
+    "scripts/merge_prs.py": {
+      "kit": "todo",
+      "sha256": "31de9bb05a59d3803084786c69332de28d70fe98fc9aec239ccc1153a6d60559"
+    },
+    "scripts/project-shortcuts.ps1": {
+      "kit": "launchers",
+      "sha256": "4093cd2ba7df26931580eb403820e30dfc61b95a1cefaaf2a223aa388ee7fbc6"
     },
     "scripts/tests/test_campaign_icon.py": {
-      "kit": "unattended",
-      "sha256": "96f8c94942e235e919d8db917e932b6144b9a2bcff5ba314f7c1abac72555eda"
+      "kit": "launchers",
+      "sha256": "38dd9ab180d6a0a9134fb6f4773c617a804bd77f940a7b1e37a9d88ccc0836d6"
+    },
+    "scripts/tests/test_design_lint.py": {
+      "kit": "base",
+      "sha256": "05814eadc751ae12017225916139bd1428e4192414c215eb4d399080ee302ded"
     },
     "scripts/tests/test_document.py": {
       "kit": "unattended",
       "sha256": "890738b2c2962209eba8c6f05e4218490240cf145f647f6e5eb3f1b4ba09d85a"
     },
+    "scripts/tests/test_launchers.py": {
+      "kit": "launchers",
+      "sha256": "441f377936a54f64263d74d1951e2ee13f87f9af365b5232d959307c868f4dd8"
+    },
     "scripts/tests/test_preflight.py": {
       "kit": "unattended",
       "sha256": "c9fa33a086aef21519397b2e04dbd95fab204cd35b44e8e8bb068a383901ee3f"
+    },
+    "scripts/tests/test_project_shortcuts.py": {
+      "kit": "launchers",
+      "sha256": "8d01bddc7b7cfb7f75f1e3a2046f7af5ef222e7a0762fab5bbf02fb52356426b"
     },
     "scripts/tests/test_run.py": {
       "kit": "unattended",
@@ -106,7 +186,7 @@
     },
     "scripts/tests/test_toolchain_check.py": {
       "kit": "toolchain-web",
-      "sha256": "1097fb19ef23d06b1393b694cce8581e4ff2f0aa51e70e6b9b8a8993018a73a5"
+      "sha256": "e9aafb8ba51caf9c153572c9baf59f0c0726caeb272738cacf5675304d2efc45"
     },
     "scripts/tests/test_unattended.py": {
       "kit": "unattended",
@@ -114,11 +194,11 @@
     },
     "scripts/toolchain-check.py": {
       "kit": "toolchain-web",
-      "sha256": "ff27d54cdc3c0d87129ea5b9ff74580de7ea234936077749eb906a2ea233290a"
+      "sha256": "bc50edc82f4672840a7c9c2840334fb560e2dcb2dcddc387c2bb91796ba1705d"
     },
     "scripts/unattended-preflight.py": {
       "kit": "unattended",
-      "sha256": "08e5db14a355565b07bc3913464170fcd212f9c8da0ecadde70557b73d53d495"
+      "sha256": "e03babba088a2d9982799f2bcd777d504ef256db8fa60ef2a5b65e68c6019405"
     },
     "scripts/unattended-run.py": {
       "kit": "unattended",
@@ -131,6 +211,18 @@
     "scripts/verify-agent-tiers.mjs": {
       "kit": "base",
       "sha256": "16d115a8723eb330b47333aced6e5027ba6d804487beda5969af94e62abd7191"
+    },
+    "todo/findings.md": {
+      "kit": "todo",
+      "sha256": "f3fd37aaf269561a9e9d42b6ab3657c3ced4420257aa5c6d0060c176e454c5a1"
+    },
+    "todo/plan.json": {
+      "kit": "todo",
+      "sha256": "945bfc3ea277e24615c67a7d294048ce50d0257aaf4adb20b476936372001eb5"
+    },
+    "todo/templates/TODO-template.md": {
+      "kit": "todo",
+      "sha256": "955b0d182718be0eb23cd46eea9eea65b454c0adfea2175cac827902e535bcdb"
     }
   },
   "kits": {
@@ -139,28 +231,35 @@
         "claude"
       ],
       "host": null,
-      "sdk_commit": "1f30da6b5a8a74230919dced723d4ca504b0c902"
+      "sdk_commit": "94b23597db6f234068889414bd802cb515f691ab"
+    },
+    "launchers": {
+      "agents": [
+        "claude"
+      ],
+      "host": null,
+      "sdk_commit": "94b23597db6f234068889414bd802cb515f691ab"
     },
     "todo": {
       "agents": [
         "claude"
       ],
       "host": null,
-      "sdk_commit": "1f30da6b5a8a74230919dced723d4ca504b0c902"
+      "sdk_commit": "94b23597db6f234068889414bd802cb515f691ab"
     },
     "toolchain-web": {
       "agents": [
         "claude"
       ],
       "host": null,
-      "sdk_commit": "1f30da6b5a8a74230919dced723d4ca504b0c902"
+      "sdk_commit": "94b23597db6f234068889414bd802cb515f691ab"
     },
     "unattended": {
       "agents": [
         "claude"
       ],
       "host": null,
-      "sdk_commit": "1f30da6b5a8a74230919dced723d4ca504b0c902"
+      "sdk_commit": "94b23597db6f234068889414bd802cb515f691ab"
     }
   },
   "schema_version": 1

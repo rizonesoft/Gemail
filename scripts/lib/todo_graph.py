@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import copy
 from dataclasses import asdict, dataclass
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import queue
 import re
+import stat
 import subprocess
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = "todo/implementation-plan.md"  # the default; a project names its own in todo/plan.json (`layout.plan`)
@@ -56,8 +59,15 @@ SEVERITY_CUTOFF_ROUND = 0
 # gaps), completed (every gap implemented in the section) or filed (some gaps filed as new sections, each listed under
 # the completion review as "- Filed: DNN TNN §N"). A receipt without a completion field predates the requirement.
 # Under the three-pass policy a completion review that returned gaps is followed by reconciliation passes: the verdict
-# is `reconciled` when the last one ended RECONCILIATION: complete.
-COMPLETION_VERDICTS = ("complete", "completed", "filed", "reconciled")
+# is `reconciled` when the last one ended RECONCILIATION: complete, and `capped` when the section spent its review
+# passes with gaps open (or a stall cap stopped it) and its pin ships at the cap, as it does unless `at_cap` is "hold": each finding of the last pass is fixed after it
+# ("- Implemented: ...") or filed ("- Filed: DNN TNN §N"), and the fixes ship without another pass.
+COMPLETION_VERDICTS = ("complete", "completed", "filed", "reconciled", "capped")
+IMPLEMENTED = re.compile(r"^- Implemented: .*\bin `?([0-9a-f]{7,40})\b")
+# A finding a reconciliation leaves open, as its numbered list tags it: "16. **open, P1.**", "27. **New, P2.", "3. P2",
+# "4. **open: ...", "1. **Gap 11, open, P2.**" (gap 11); "2. **P2, closed: ..." is not one.
+OPEN_FINDING = re.compile(r"^\s*(\d+)\.\s+(?!.{0,24}\bclosed\b)[*\s(\[]*(?:gap (\d+)[,:]\s*)?(?:still )?"
+                          r"(?:open|reopened|new|P[123])\b", re.I)
 FILED = re.compile(r"^- Filed: (D\d{2} T\d{2} §[1-9]\d*)(?![\w§]|\.\d)")
 # The one-pass plan review before the build and the review schedule: every new receipt records the plan
 # review (`plan`) and the pin's [schedule] (`schedule`), and stamp replays the schedule over every recorded pass through
@@ -65,7 +75,14 @@ FILED = re.compile(r"^- Filed: (D\d{2} T\d{2} §[1-9]\d*)(?![\w§]|\.\d)")
 # under `before_plan` in LEGACY_RECEIPTS, so dropping the fields from a new receipt does not dodge the checks.
 PIN = ".conclave/reviewers.toml"
 PLAN_KEYS = {"report", "candidate", "reviewer", "model", "effort", "lenses"}
-STARTED = re.compile(r"^> \*\*Started:\*\* .+$", re.M)
+STARTED = re.compile(r"^(?:> )?\*\*Started:\*\* .+$", re.M)
+# The Corrected note replan writes, naming the chain it kept: a retry finds it whatever day it ran.
+REPLANNED = re.compile(r"re-planned with `todo-graph\.py replan`; the build first began at [^;\n]+; its review chain is "
+                       r"kept as `([^`\n]+)`")
+REPLAN_LOCK_SECONDS = 60  # replan holds the section's review lock only while it moves a file and writes the note
+# A section's earlier review chain, kept beside its findings file when the section is re-planned (`replan`, D00 T01
+# §9): `D<NN>-T<NN>-s<N>-chain<k>.md`. It is closed: no pass is appended to it and no stamp takes it.
+KEPT_CHAIN = re.compile(r"-s[1-9]\d*-chain([1-9]\d*)\.md$", re.IGNORECASE)  # Windows folds the case
 # A round scripts/review-dispatch.py recorded in a findings file, reviewed or not ("## Round 2: none").
 ROUND_RECORD = re.compile(r"^## Round ([0-9]+): ", re.M)
 ADJACENCY_KEYS = ["list", "document", "settings", "reporting", "notifications", "permissions",
@@ -113,18 +130,118 @@ def read_text(path):
     return Path(path).read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _read_posix_acl(target, follow_symlinks=True):
+    """Read Linux/POSIX `system.posix_acl_access` xattr if present and supported, else None."""
+    if not hasattr(os, "getxattr"):
+        return None
+    no_acl = tuple(e for e in (
+        getattr(errno, "ENODATA", None), getattr(errno, "EOPNOTSUPP", None),
+        getattr(errno, "ENOTSUP", None), getattr(errno, "ENOSYS", None),
+    ) if e is not None)
+    try:
+        if isinstance(target, int):
+            return os.getxattr(target, "system.posix_acl_access")
+        return os.getxattr(target, "system.posix_acl_access", follow_symlinks=follow_symlinks)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno in no_acl:
+            return None
+        raise Refused(f"cannot read POSIX ACL on {target}: refusing to replace it ({exc})") from None
+
+
+def _preserve_posix_metadata(path, out_fd, existing_mode, existing_uid, existing_gid, orig_acl):
+    """Reproduce an existing POSIX regular file's owner, group, access ACL, and mode (including verified special bits)
+    on the replacement fd before `os.replace`, refusing before publication whenever parity cannot be preserved."""
+    tmp_st = os.fstat(out_fd)
+    need_uid = existing_uid is not None and tmp_st.st_uid != existing_uid
+    need_gid = existing_gid is not None and tmp_st.st_gid != existing_gid
+    if need_uid or need_gid:
+        try:
+            os.fchown(out_fd, existing_uid if need_uid else -1, existing_gid if need_gid else -1)
+        except OSError as exc:
+            raise Refused(
+                f"cannot preserve ownership {existing_uid}:{existing_gid} on {path}: refusing to replace it ({exc})"
+            ) from None
+    special = existing_mode & 0o7000
+    if orig_acl is not None:
+        if not hasattr(os, "setxattr"):
+            raise Refused(f"cannot preserve POSIX ACL on {path}: refusing to replace it")
+        if special:
+            # Preserve special bits (setuid/setgid/sticky) without widening group/other/mask before setxattr restores ACL.
+            os.fchmod(out_fd, special | 0o600)
+        try:
+            os.setxattr(out_fd, "system.posix_acl_access", orig_acl)
+        except OSError as exc:
+            raise Refused(
+                f"cannot preserve POSIX ACL on {path}: refusing to replace it ({exc})"
+            ) from None
+        if special:
+            final_special = stat.S_IMODE(os.fstat(out_fd).st_mode) & 0o7000
+            require(final_special == special,
+                    f"cannot preserve special mode bits on {path}: refusing to replace it")
+        return  # setting system.posix_acl_access already restores the ACL mask and 0o0777 permission bits
+    tmp_acl = _read_posix_acl(out_fd)
+    if tmp_acl is not None:
+        if not hasattr(os, "removexattr"):
+            raise Refused(f"cannot clear inherited POSIX ACL on {path}: refusing to replace it")
+        try:
+            os.removexattr(out_fd, "system.posix_acl_access")
+        except OSError as exc:
+            raise Refused(
+                f"cannot clear inherited POSIX ACL on {path}: refusing to replace it ({exc})"
+            ) from None
+    os.fchmod(out_fd, existing_mode)
+    if special:
+        final_special = stat.S_IMODE(os.fstat(out_fd).st_mode) & 0o7000
+        require(final_special == special,
+                f"cannot preserve special mode bits on {path}: refusing to replace it")
+
+
+_ATOMIC_STATE = threading.local()
+
+
 def atomic(path, data):
+    _ATOMIC_STATE.replaced = False
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = data if isinstance(data, bytes) else data.encode("utf-8")
+    existing_mode = None
+    existing_uid = None
+    existing_gid = None
+    orig_acl = None
+    if os.name != "nt":
+        try:
+            st = os.lstat(path)
+            if stat.S_ISREG(st.st_mode):
+                existing_mode = stat.S_IMODE(st.st_mode)
+                existing_uid = st.st_uid
+                existing_gid = st.st_gid
+                orig_acl = _read_posix_acl(path, follow_symlinks=False)
+        except FileNotFoundError:
+            existing_mode = None
     fd, temporary = tempfile.mkstemp(dir=path.parent)
+    handoff_fd = None
+    handoff_list = None
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(raw)
             out.flush()
+            if existing_mode is not None:
+                _preserve_posix_metadata(path, out.fileno(), existing_mode, existing_uid, existing_gid, orig_acl)
             os.fsync(out.fileno())
+        if os.name != "nt":
+            handoff_list, handoff_fd = _handoff_os_lock(path, temporary)
         os.replace(temporary, path)
+        _ATOMIC_STATE.replaced = True
+        handoff_fd = None  # ownership stays in handoff_list until _release_todo_lock
     finally:
+        if handoff_fd is not None:
+            if handoff_list is not None:
+                with _HELD_OS_LOCKS_GUARD:
+                    if handoff_fd in handoff_list:
+                        handoff_list.remove(handoff_fd)
+            _release_os_lock(handoff_fd)
         if os.path.exists(temporary):
             os.unlink(temporary)
 
@@ -506,6 +623,15 @@ def report_ok(root, raw_report, ref):
     return report_path
 
 
+def capped_lines(dispatch, found, final):
+    """The `- Implemented:` and `- Filed:` lines the writer added after the last returned pass, under a heading of the
+    writer's own or none, up to the next review the dispatcher recorded."""
+    entry = next((e for e in found["reconciliations"] + found["completions"]
+                  if (e["run"], e["candidate"]) == (final["run"], final["candidate"])), final)
+    return [line for lines, _ in dispatch._writer_tails_after(found, entry) for line in lines
+            if FILED.match(line) or IMPLEMENTED.match(line)]
+
+
 def completion_record(root, completion, ref, stamp_sha, commits=None):
     """The receipt's record of the section's completion review, from `--completion <findings file>:<verdict>`: the
     findings file holds exactly one completion review returned by a reviewer of another model family, its last line
@@ -515,6 +641,9 @@ def completion_record(root, completion, ref, stamp_sha, commits=None):
     require(isinstance(completion, dict) and isinstance(completion.get("report"), str)
             and isinstance(completion.get("verdict"), str), f"receipt completion is malformed: {ref}")
     report, verdict = completion["report"], completion["verdict"]
+    require(not KEPT_CHAIN.search(report),
+            f"{report} is a kept earlier review chain (`replan`): --completion names the section's own findings file: "
+            f"{ref}")
     require(verdict in COMPLETION_VERDICTS,
             f"--completion verdict must be one of {', '.join(COMPLETION_VERDICTS)}, not {verdict!r}: {ref}")
     path = report_ok(root, report, ref)
@@ -536,7 +665,10 @@ def completion_record(root, completion, ref, stamp_sha, commits=None):
               if dispatch.returned_one_pass(e, "reconciliation")]
     final = passed[-1] if passed else entry
     for earlier in passed[:-1]:
-        require(ending(earlier) == "RECONCILIATION: gaps",
+        # One that ended complete on a changed promise settled nothing (`reconciliation_settles`), so a later one
+        # follows it; any other complete ends the chain.
+        require(ending(earlier) == "RECONCILIATION: gaps"
+                or not reconciliation_settles(root, ref, entry["candidate"], earlier["candidate"]),
                 f"only the last reconciliation in {report} may end RECONCILIATION: complete: {ref}")
     if verdict == "reconciled":
         require(bool(passed), f"completion verdict reconciled needs a returned ## Reconciliation review in {report}: {ref}")
@@ -547,11 +679,23 @@ def completion_record(root, completion, ref, stamp_sha, commits=None):
         expected = "COMPLETION: complete" if verdict == "complete" else "COMPLETION: gaps"
         require(last == expected, f"completion verdict {verdict} needs a review ending {expected}, and {report} ends "
                                   f"{last}: {ref}")
-        require(not passed or ending(final) == "RECONCILIATION: gaps",
+        # A last pass that ended complete on a changed promise settled nothing, so a capped section may follow it.
+        require(not passed or ending(final) == "RECONCILIATION: gaps" or (
+            verdict == "capped" and not reconciliation_settles(root, ref, entry["candidate"], final["candidate"])),
                 f"{report} holds a reconciliation ending RECONCILIATION: complete, so the verdict is reconciled, not "
                 f"{verdict}: {ref}")
-    filed = list(dict.fromkeys(m[1] for m in (FILED.match(line) for line in final["notes"]) if m))
-    require(bool(filed) == (verdict == "filed"),
+    notes = final["notes"]
+    if verdict == "capped":
+        notes = capped_lines(dispatch, dispatch.read_findings(path.read_bytes().decode("utf-8")), final)
+        # Only a reconciliation numbers its open findings one way; a completion review repeats its gaps in a list.
+        owed = dict.fromkeys(m[2] or m[1] for m in map(OPEN_FINDING.match, final["review"].splitlines()) if m) if passed else {}
+        silent = [n for n in owed if not any(re.search(rf"\b(?:gap|finding) {n}\b", line, re.I) for line in notes)]
+        require(bool(notes) and not silent,
+                f"completion verdict capped needs each finding of the last returned review in {report} named, as "
+                f"'gap <N>', on an '- Implemented: <what> in <commit>' or '- Filed: DNN TNN §N' line after it"
+                f"{' (missing: ' + ', '.join(silent) + ')' if silent else ''}: {ref}")
+    filed = list(dict.fromkeys(m[1] for m in (FILED.match(line) for line in notes) if m))
+    require(verdict == "capped" or bool(filed) == (verdict == "filed"),
             f"completion verdict filed needs each filed section listed as '- Filed: DNN TNN §N' under the last "
             f"returned completion or reconciliation review in {report}, and only filed lists any: {ref}")
     require(ref not in filed, f"{ref} cannot file a completion gap to itself: {ref}")
@@ -582,18 +726,21 @@ def section_text(text, number):
 
 def build_start(root, path, body, ref):
     """The commit the section's build began at: the first commit of its TODO file in which the section's own text
-    holds its whole `> **Started:**` line (another section's identical or longer Started line does not count), or,
-    for a section that never recorded one, the first commit naming the section outside todo/ and docs/."""
+    holds its whole `> **Started:**` line and every active kept-chain reference from `replan` (another section's
+    identical or longer Started line does not count, and two replans within one UTC minute resolve to the commit that
+    first introduced the newer chain reference), or, for a section that never recorded one, the first commit naming the
+    section outside todo/ and docs/."""
     started = STARTED.search(body or "")
     first = None
     if started:
         line = started[0].rstrip("\r")
+        chains = set(REPLANNED.findall(body or ""))
         number = ref.rsplit("§", 1)[1]
         out = _git(root, "log", "--reverse", "--format=%H", "--", path)
         for sha in out.stdout.decode("utf-8", "replace").split() if out.returncode == 0 else []:
             shown = _git(root, "show", f"{sha}:{path}", timeout=30)
             section = section_text(shown.stdout.decode("utf-8", "replace"), number) if shown.returncode == 0 else None
-            if section is not None and line in section.splitlines():
+            if section is not None and line in section.splitlines() and chains <= set(REPLANNED.findall(section)):
                 first = sha
                 break
     else:
@@ -621,8 +768,11 @@ def plan_record(root, report, ref, commits=None, start=None):
     """The receipt's record of the section's one-pass plan review, from `--plan <findings file>`: the file is the
     section's own findings file (so another section's plan review cannot stand in for it), holds exactly one plan
     review returned by a reviewer of another model family, ending in the plan prompt's `PLAN:` and `OVERALL:` verdict
-    lines, and its candidate is the commit the build began at (`start`) or one before it."""
+    lines, and its candidate is the commit the build began at (`start`) or an ancestor of it, except when the section has
+    a kept chain from `replan` (`kept_chain_files`), where its candidate must equal `start` (the correction commit)."""
     require(isinstance(report, str), f"receipt plan is malformed: {ref}")
+    require(not KEPT_CHAIN.search(report),
+            f"{report} is a kept earlier review chain (`replan`): --plan names the section's own findings file: {ref}")
     expected = section_findings(root, ref)
     require(report == expected,
             f"--plan must be the section's own findings file {expected}, not {report}: {ref}")
@@ -648,6 +798,10 @@ def plan_record(root, report, ref, commits=None, start=None):
         ancestor = _git(root, "merge-base", "--is-ancestor", candidate, start, timeout=30)
         require(ancestor.returncode == 0, f"the plan review's candidate {candidate} is not the commit the build began "
                                           f"at ({start}) or an ancestor of it: review the plan before the build: {ref}")
+        if kept_chain_files(root, ref):
+            require(candidate == start,
+                    f"the re-planned section's plan review must review the correction commit ({start}), not an "
+                    f"earlier commit ({candidate}): {ref}")
     return {"report": report, "candidate": candidate, "reviewer": entry["reviewer"], "model": entry["model"],
             "effort": entry["effort"], "lenses": entry["lenses"] or []}
 
@@ -758,6 +912,8 @@ def schedule_ok(root, data, ref, surface):
             check(f"the reconciliation review in {completion}", entry,
                   dispatch.scheduled(schedule, "reconciliation", [], surface, changed(entry)))
     else:
+        require(data["completion"]["verdict"] != "capped",
+                f"completion verdict capped is only for the three-pass policy: {ref}")
         require(not found["reconciliations"],
                 f"{completion} holds a reconciliation review, which only the three-pass policy takes: {ref}")
     for report in dict.fromkeys(r["report"] for r in data["reviews"]):
@@ -790,12 +946,36 @@ def section_contract(root, sha, ref):
     return re.sub(r"\n{3,}", "\n\n", body).rstrip()
 
 
+def reconciliation_settles(root, ref, failed_candidate, candidate):
+    """Whether a reconciliation that ended complete settles the section's chain: only when its candidate holds the
+    promise the failed completion reviewed (`section_contract`). One that ended complete on a changed promise cannot
+    be stamped, so it settles nothing: the dispatcher takes another reconciliation after it, and `three_pass_ok`
+    reads the chain the same way. One rule for both (D01 T02 §11, after D07 T02 §1 could not stamp, 2026-11-17)."""
+    return section_contract(root, candidate, ref) == section_contract(root, failed_candidate, ref)
+
+
+def section_cap(root, schedule, sha):
+    """(cap, ships) for a three-pass section stamped at `sha`, read the way the dispatcher reads it. A reviewer kit
+    from before `at_cap` has no such rule, and its pins cannot set the key."""
+    dispatch = review_dispatch()
+    rule = getattr(dispatch.review_pin, "section_cap", None)
+    if rule is None:
+        return dispatch.review_pin.pass_cap(schedule), False
+    shown = _git(root, "show", f"{sha}:{PIN}")
+    try:
+        current = dispatch.load_pin(PIN, data=shown.stdout).get("schedule") if shown.returncode == 0 else None
+    except dispatch.Refused:
+        current = None
+    return rule(schedule, current)
+
+
 def three_pass_ok(root, data, ref, found):
     """The three-pass chain: one plan review, exactly one returned round naming its candidate, one completion review,
     then reconciliations up to the section pin's `pass_cap` returned passes in all, each run after the pass before on
     a candidate at or after it, the last on the stamped commit. The receipt's completion verdict is `complete`,
-    `reconciled`, or, when the pin sets `blocking` and the last pass ended gaps below those levels, `filed`. The
-    section's promise at the stamped commit is the one the completion review that failed reviewed (a reconciliation
+    `reconciled`, or, when the pin sets `blocking` and the last pass ended gaps below those levels, `filed`, or, when
+    the section spent its passes with gaps open and its pin ships at the cap, `capped`: the last pass then reviewed
+    the stamped commit or an ancestor of it, since the fixes for that pass come after it. The section's promise at the stamped commit is the one the completion review that failed reviewed (a reconciliation
     between may have changed it and returned gaps for that)."""
     dispatch = review_dispatch()
     schedule, sha = data["schedule"], data["implementation_sha"]
@@ -814,6 +994,11 @@ def three_pass_ok(root, data, ref, found):
     cap = dispatch.review_pin.pass_cap(schedule)
     require(3 + len(passed) <= cap,
             f"the section's pin allows {cap} review passes (pass_cap), not {3 + len(passed)}: {ref}")
+    # A capped section's receipt records the cap that ended it, which a later pin may have lowered (`section_cap`).
+    verdict = data["completion"]["verdict"]
+    shipped_cap, ships = section_cap(root, schedule, sha)
+    if verdict == "capped":
+        cap = shipped_cap
     require(data.get("pass_cap") == cap and data.get("passes_spent") == 3 + len(passed),
             f"receipt passes_spent or pass_cap is not what the findings file and the section's pin hold "
             f"({3 + len(passed)} of {cap}): {ref}")
@@ -828,9 +1013,21 @@ def three_pass_ok(root, data, ref, found):
     tail = [completion, *passed]
     worst = [dispatch.review_pin.declared_highest(e["review"]) for e in tail]
     stall = dispatch.review_pin.no_progress_cap(schedule)
+    recurrence = getattr(dispatch.review_pin, "recurrence_stalled", None)
+    if recurrence is not None and dispatch.review_pin.recurrence_cap(schedule) is not None:
+        # Every reconciliation under the cap carries its count, the last one too, or the stop could not see a repeat.
+        require(all(dispatch.review_pin.declared_recurring(e["review"]) is not None for e in passed),
+                f"a reconciliation under the pin's recurrence_cap lacks its single RECURRING line: {ref}")
     for i in range(len(passed)):
-        require(ended_gaps(tail[i]), f"a reconciliation follows a pass that returned gaps, not one that was complete: {ref}")
-        require("blocking" not in schedule or dispatch.review_pin.blocks(schedule, worst[i]),
+        # A reconciliation before this one that ended complete (or below the pin's blocking levels) on a changed
+        # promise settled nothing; it is held to neither the gaps rule nor the blocking levels, since it could not
+        # be stamped until the promised text was restored.
+        below_i = "blocking" in schedule and not dispatch.review_pin.blocks(schedule, worst[i])
+        unsettled = i > 0 and (not ended_gaps(tail[i]) or below_i) and not reconciliation_settles(
+            root, ref, completion["candidate"], tail[i]["candidate"])
+        require(ended_gaps(tail[i]) or unsettled,
+                f"a reconciliation follows a pass that returned gaps, not one that was complete: {ref}")
+        require(unsettled or "blocking" not in schedule or dispatch.review_pin.blocks(schedule, worst[i]),
                 f"a reconciliation followed a pass whose worst finding ({worst[i]}) is below the pin's blocking "
                 f"levels; its findings are filed, not reviewed again: {ref}")
         if stall is not None:
@@ -841,6 +1038,10 @@ def three_pass_ok(root, data, ref, found):
                 run += 1
             require(run < stall, f"a reconciliation ran after {run} in a row made no progress, past the pin's "
                                  f"no_progress_cap of {stall}: {ref}")
+        # A reviewer kit from before recurrence_cap has no such stop, and its pins cannot set the key.
+        recurred = None if unsettled or recurrence is None else recurrence(schedule, tail[:i + 1])
+        require(not recurred, f"a reconciliation ran after a pass reported a finding open in {recurred} passes, "
+                              f"past the pin's recurrence_cap of {schedule.get('recurrence_cap')}: {ref}")
     chain = [("plan review", plan), ("round", round_entry), ("completion review", completion),
              *[("reconciliation", e) for e in passed]]
     for name, entry in chain:
@@ -851,10 +1052,25 @@ def three_pass_ok(root, data, ref, found):
         got = (entry["reviewer"], entry["cli"], entry["model"])
         require(got == want, f"the {name} was reviewed by {got[0]} ({got[2]} via {got[1]}), not the reviewer "
                              f"{want[0]} ({want[2]} via {want[1]}) the section's pin routes {writer!r} to: {ref}")
-    verdict = data["completion"]["verdict"]
     worst = dispatch.review_pin.declared_highest(chain[-1][1]["review"])
     below = "blocking" in schedule and not dispatch.review_pin.blocks(schedule, worst)
-    require(verdict in ("complete", "reconciled") or (verdict == "filed" and below),
+    if verdict == "capped":
+        require(ships, f"completion verdict capped needs a pin that ships at the cap (its at_cap is \"hold\"): {ref}")
+        rank, run = dispatch.SEVERITY_RANK, 0
+        severities = [dispatch.review_pin.declared_highest(e["review"]) for e in tail]
+        for before, after in reversed(list(zip(severities, severities[1:]))):
+            if rank[after] < rank[before]:
+                break
+            run += 1
+        stopped = 3 + len(passed) >= cap or (stall is not None and run >= stall) \
+            or bool(recurrence and recurrence(schedule, tail))
+        require(stopped, f"completion verdict capped needs the section's {cap} review passes spent (pass_cap) or a "
+                         f"stall cap reached, not {3 + len(passed)} passes: {ref}")
+        # A last pass on a changed promise cannot be filed on, whatever it found: the restored commit stamps capped.
+        kept = section_contract(root, tail[-1]["candidate"], ref) == section_contract(root, completion["candidate"], ref)
+        require(not below or not kept, f"the last pass's worst finding ({worst}) is below the pin's blocking levels, so the "
+                           f"verdict is filed, not capped: {ref}")
+    require(verdict in ("complete", "reconciled", "capped") or (verdict == "filed" and below),
             f"the three-pass policy takes completion verdict complete or reconciled, or filed when the last pass's "
             f"worst finding ({worst}) is below the pin's blocking levels, not {verdict}: {ref}")
     # A last pass that ends complete while declaring a finding that holds the stamp contradicts itself: the severity
@@ -862,21 +1078,32 @@ def three_pass_ok(root, data, ref, found):
     # A reply with no HIGHEST line counts as P1 under a pin that names blocking levels (the dispatcher that reads
     # such a pin records no reply without the line); a pin without the key predates the line and is not held to it.
     holds = dispatch.review_pin.blocks(schedule, worst) if worst is not None else "blocking" in schedule
-    require(verdict == "filed" or worst == "none" or not holds,
+    require(verdict in ("filed", "capped") or worst == "none" or not holds,
             f"the last review ({chain[-1][0]}) ends complete but "
             f"{'declares HIGHEST: ' + worst if worst else 'declares no HIGHEST line, which counts as P1'}, which holds "
             f"the stamp under the section's pin: {ref}")
     for (older_name, older), (newer_name, newer) in zip(chain, chain[1:]):
         require(older["run"] <= newer["run"] and is_ancestor(root, older["candidate"], newer["candidate"]),
                 f"the {newer_name} must run after the {older_name}, on a candidate at or after it: {ref}")
-    require(chain[-1][1]["candidate"] == sha,
+    last = chain[-1][1]["candidate"]
+    if verdict == "capped":
+        for line in capped_lines(dispatch, found, chain[-1][1]):
+            fix = IMPLEMENTED.match(line)
+            if fix:
+                full = _git(root, "rev-parse", "--verify", "--quiet", f"{fix[1]}^{{commit}}").stdout.decode().strip()
+                require(bool(full) and full != last and is_ancestor(root, last, full) and is_ancestor(root, full, sha),
+                        f"the capped section's fix {fix[1]} is not a commit after the last reviewed one and at or "
+                        f"before the stamped one: {ref}")
+    require(last == sha or (verdict == "capped" and is_ancestor(root, last, sha)),
             f"the last review ({chain[-1][0]}) reviewed {chain[-1][1]['candidate']}, not the stamped commit {sha}: {ref}")
     # The promise the stamp holds is the stamped candidate's: it must be the one the failed completion reviewed. A
     # reconciliation whose candidate changed it returns gaps for that and a later one may restore it, so the
     # candidates in between are not held to it (D02 T02 §5, 2026-11-12).
     promised = section_contract(root, completion["candidate"], ref)
-    require(not passed or section_contract(root, sha, ref) == promised,
-            f"the section's contract changed between the failed completion and its reconciliation: {ref}")
+    require((not passed and verdict != "capped") or section_contract(root, sha, ref) == promised,
+            f"the section's contract changed between the failed completion and its reconciliation: {ref} (restore "
+            f"the promised text, writing any correction as a dated ' **Corrected YYYY-MM-DD:** ...' note at the end "
+            f"of the line it corrects, commit, and run another reconciliation, which the dispatcher then takes)")
 
 
 def receipt_data_ok(data, ref, stamp_sha, root=None, building=False, commits=None, surface=None):
@@ -894,6 +1121,9 @@ def receipt_data_ok(data, ref, stamp_sha, root=None, building=False, commits=Non
             f"stopped-low-severity is allowed only after round {SEVERITY_CUTOFF_ROUND}: {ref}")
     if root is not None:
         for r in rounds:
+            require(not KEPT_CHAIN.search(r["report"]),
+                    f"{r['report']} is a kept earlier review chain (`replan`): --review names the section's own "
+                    f"findings file: {ref}")
             report_ok(root, r["report"], ref)
     # Newer receipts record the rounds spent against the cap, and what was done when a review
     # stopped at the cap; earlier receipts carry neither field.
@@ -2002,6 +2232,685 @@ def rounds_recorded(root, reviews):
     return spent
 
 
+def returned_passes(text):
+    """How many passes a findings file holds that returned a review: plan, rounds, completion and reconciliations
+    (an attempt that returned none counts for nothing), or None when the file cannot be read."""
+    dispatch = review_dispatch()
+    found = dispatch.read_findings(text)
+    if found is None:
+        return None
+    return (sum(dispatch.returned_one_pass(e, "plan") for e in found["plans"])
+            + sum(bool(dispatch.returned_review(e)) for e in found["rounds"])
+            + sum(dispatch.returned_one_pass(e, "completion") for e in found["completions"])
+            + sum(dispatch.returned_one_pass(e, "reconciliation") for e in found["reconciliations"]))
+
+
+def kept_chain_files(root, ref):
+    """The section's kept earlier chains, beside its findings file, in chain order."""
+    own = Path(root) / section_findings(root, ref)
+    try:
+        with os.scandir(own.parent) as entries:
+            names = [entry.name for entry in entries]
+    except FileNotFoundError:
+        return []
+    found = [(int(m[1]), own.parent / name) for name in names
+             if (m := KEPT_CHAIN.search(name)) and name == f"{own.stem}-chain{m[1]}.md"]
+    return [p for _, p in sorted(found)]
+
+
+def kept_chains(root, ref):
+    """Each kept chain of the section with its returned passes, for `query rounds`."""
+    root = Path(root)
+    # Bytes, not read_text: universal newlines would turn a stored lone "\r" into a line break and break the digest
+    # the dispatcher sealed the review under. Read through a verified handle so a concurrent swap to a symlink cannot
+    # be followed after validation.
+    results = []
+    for p in kept_chain_files(root, ref):
+        rel = p.relative_to(root).as_posix()
+        raw = _read_contained_bytes(root, rel, "kept chain")
+        results.append({"file": rel, "passes_returned": returned_passes(raw.decode("utf-8"))})
+    return results
+
+
+def _contained_path(root, relative, label):
+    """Ensure `root / relative` crosses no symlink or Windows junction and resolves inside `root`."""
+    root = Path(root)
+    rel = relative.replace("\\", "/")
+    require(not linked(root, rel),
+            f"{label} {rel} is reached through a symlink or junction: refusing to touch it")
+    path = root / rel
+    require(path.resolve().is_relative_to(root.resolve()),
+            f"{label} {rel} resolves outside the repository: refusing to touch it")
+    return path
+
+
+def _fallback_lock_backend():
+    """Minimal per-TODO-file lock backend when the todo kit runs without the reviewer kit's dispatcher installed."""
+    import types
+
+    def _lock_path(target):
+        name = os.path.normcase(os.path.realpath(target)).encode("utf-8")
+        return Path(tempfile.gettempdir()) / f"review-dispatch-{hashlib.sha256(name).hexdigest()[:16]}.lock"
+
+    def _create_exclusive(path, text):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return False
+        try:
+            os.write(fd, text.encode("ascii"))
+        finally:
+            os.close(fd)
+        return True
+
+    def _process_gone(pid):
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            handle = kernel32.OpenProcess(0x1000, False, pid)
+            if not handle:
+                return ctypes.get_last_error() == 87
+            try:
+                code = wintypes.DWORD()
+                kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+                return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value != 259
+            finally:
+                kernel32.CloseHandle(handle)
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        return False
+
+    def _release_section(path, owned):
+        try:
+            if path.read_text(encoding="ascii", errors="replace") == owned:
+                path.unlink()
+        except FileNotFoundError:
+            return
+
+    return types.SimpleNamespace(
+        LOCK_GRACE_SECONDS=300,
+        TAKEOVER_SECONDS=60,
+        section_lock_path=_lock_path,
+        _create_exclusive=_create_exclusive,
+        _process_gone=_process_gone,
+        release_section=_release_section,
+    )
+
+
+def _todo_lock_backend():
+    """Lock backend for per-TODO-file serialization: the reviewer dispatcher when installed, else stdlib fallback."""
+    return review_dispatch() if DISPATCHER.is_file() else _fallback_lock_backend()
+
+
+TODO_LOCK_WAIT_SECONDS = 60.0
+_SUPPORTS_DIR_FD_REPLACE = (
+    os.rename in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+)
+_SUPPORTS_DIR_FD_OPEN = (
+    os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+)
+
+
+def _read_contained_bytes(root, rel, label):
+    """Read `root / rel` through a containment-verified handle, closing the TOCTOU window between symlink/junction
+    checks and open: POSIX walks ancestors with `O_NOFOLLOW | O_DIRECTORY` and opens the leaf with `O_NOFOLLOW`;
+    Windows pins every ancestor directory without `FILE_SHARE_DELETE`, verifies no reparse point on each handle and on
+    the leaf handle opened with `FILE_FLAG_OPEN_REPARSE_POINT`, and reads directly from that handle."""
+    root = Path(root)
+    parts = [p for p in rel.replace("\\", "/").split("/") if p]
+    require(bool(parts) and all(p not in (".", "..") for p in parts),
+            f"{label} {rel} resolves outside the repository: refusing to touch it")
+    if _SUPPORTS_DIR_FD_OPEN:
+        dir_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for part in parts[:-1]:
+                try:
+                    nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                        raise Refused(
+                            f"{label} {rel} is reached through a symlink or junction: refusing to touch it"
+                        ) from None
+                    raise
+                os.close(dir_fd)
+                dir_fd = nxt
+            try:
+                file_fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise Refused(
+                        f"{label} {rel} is reached through a symlink or junction: refusing to touch it"
+                    ) from None
+                raise
+            try:
+                st = os.fstat(file_fd)
+                require(stat.S_ISREG(st.st_mode),
+                        f"{label} {rel} is not a regular file: refusing to touch it")
+                with os.fdopen(file_fd, "rb") as handle:
+                    file_fd = None
+                    return handle.read()
+            finally:
+                if file_fd is not None:
+                    os.close(file_fd)
+        finally:
+            os.close(dir_fd)
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        class _ByHandleFileInfo(ctypes.Structure):
+            _fields_ = [
+                ("dwFileAttributes", wintypes.DWORD),
+                ("ftCreationTime", wintypes.FILETIME),
+                ("ftLastAccessTime", wintypes.FILETIME),
+                ("ftLastWriteTime", wintypes.FILETIME),
+                ("dwVolumeSerialNumber", wintypes.DWORD),
+                ("nFileSizeHigh", wintypes.DWORD),
+                ("nFileSizeLow", wintypes.DWORD),
+                ("nNumberOfLinks", wintypes.DWORD),
+                ("nFileIndexHigh", wintypes.DWORD),
+                ("nFileIndexLow", wintypes.DWORD),
+            ]
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = (
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        )
+        k32.GetFileInformationByHandle.restype = wintypes.BOOL
+        k32.GetFileInformationByHandle.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ByHandleFileInfo))
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        invalid = wintypes.HANDLE(-1).value
+        reparse_flag = 0x0400
+        dir_flag = 0x0010
+        handles = []
+        file_handle = None
+        try:
+            cur = root
+            for part in parts[:-1]:
+                cur = cur / part
+                h = k32.CreateFileW(str(cur), 0x0001, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+                if h in (0, invalid):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                handles.append(h)
+                info = _ByHandleFileInfo()
+                if not k32.GetFileInformationByHandle(h, ctypes.byref(info)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                require(not (info.dwFileAttributes & reparse_flag),
+                        f"{label} {rel} is reached through a symlink or junction: refusing to touch it")
+            target = cur / parts[-1]
+            # Open with FILE_FLAG_OPEN_REPARSE_POINT (0x00200000) so a symlink is opened as itself rather than followed.
+            h = k32.CreateFileW(str(target), 0x80000000, 0x1 | 0x2, None, 3, 0x00200000, None)
+            if h in (0, invalid):
+                raise ctypes.WinError(ctypes.get_last_error())
+            file_handle = h
+            info = _ByHandleFileInfo()
+            if not k32.GetFileInformationByHandle(file_handle, ctypes.byref(info)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            require(not (info.dwFileAttributes & reparse_flag),
+                    f"{label} {rel} is reached through a symlink or junction: refusing to touch it")
+            require(not (info.dwFileAttributes & dir_flag),
+                    f"{label} {rel} is not a regular file: refusing to touch it")
+            fd = msvcrt.open_osfhandle(file_handle, os.O_RDONLY)
+            file_handle = None  # ownership transferred to CRT fd
+            with os.fdopen(fd, "rb") as stream:
+                return stream.read()
+        finally:
+            if file_handle is not None:
+                k32.CloseHandle(file_handle)
+            for h in reversed(handles):
+                k32.CloseHandle(h)
+    return _contained_path(root, rel, label).read_bytes()
+
+
+def _replace_contained(root, src_rel, dst_rel):
+    """Rename `src_rel` to `dst_rel` inside the same verified non-linked directory beneath `root`, closing the TOCTOU
+    window between containment checks and `os.replace`: POSIX walks components with `O_NOFOLLOW | O_DIRECTORY` and
+    renames via `src_dir_fd`/`dst_dir_fd`; Windows pins every ancestor directory without `FILE_SHARE_DELETE` so no
+    other process can swap a directory for a junction before `os.replace` completes."""
+    root = Path(root)
+    src_parts = [p for p in src_rel.replace("\\", "/").split("/") if p]
+    dst_parts = [p for p in dst_rel.replace("\\", "/").split("/") if p]
+    require(len(src_parts) >= 2 and src_parts[:-1] == dst_parts[:-1]
+            and all(p not in (".", "..") for p in src_parts + dst_parts),
+            f"archive path {dst_rel} must sit beside {src_rel}")
+    src_name, dst_name = src_parts[-1], dst_parts[-1]
+    if _SUPPORTS_DIR_FD_REPLACE:
+        dir_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for part in src_parts[:-1]:
+                try:
+                    nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                        raise Refused(
+                            f"findings file {src_rel} is reached through a symlink or junction: refusing to touch it"
+                        ) from None
+                    raise
+                os.close(dir_fd)
+                dir_fd = nxt
+            st = os.lstat(src_name, dir_fd=dir_fd)
+            require(not stat.S_ISLNK(st.st_mode),
+                    f"findings file {src_rel} is reached through a symlink or junction: refusing to touch it")
+            try:
+                os.lstat(dst_name, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+            else:
+                raise Refused(f"{root / dst_rel} exists: a kept chain is never written over")
+            os.replace(src_name, dst_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            return
+        finally:
+            os.close(dir_fd)
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = (
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        )
+        invalid = wintypes.HANDLE(-1).value
+        handles = []
+        try:
+            cur = root
+            for part in src_parts[:-1]:
+                cur = cur / part
+                # FILE_LIST_DIRECTORY (0x1) with share READ|WRITE and NO FILE_SHARE_DELETE pins the directory in place
+                # so no other process can rename or replace it with a junction before os.replace finishes.
+                h = k32.CreateFileW(str(cur), 0x0001, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+                require(h not in (0, invalid), f"cannot pin directory {cur} for contained rename")
+                handles.append(h)
+            own = _contained_path(root, src_rel, "findings file")
+            moved = _contained_path(root, dst_rel, "archive path")
+            require(not moved.exists(), f"{moved} exists: a kept chain is never written over")
+            os.replace(own, moved)
+            return
+        finally:
+            for h in reversed(handles):
+                k32.CloseHandle(h)
+    own = _contained_path(root, src_rel, "findings file")
+    moved = _contained_path(root, dst_rel, "archive path")
+    require(not moved.exists(), f"{moved} exists: a kept chain is never written over")
+    os.replace(own, moved)
+
+
+def _lock_owner_free(dispatch, lock_path, raw_bytes):
+    """True only when an observed lock file's bytes show a dead owner process, or (when no valid PID is present) an
+    expired timestamp. A live PID is never treated as free just because a lease elapsed, preventing two live writers."""
+    fields = raw_bytes.decode("ascii", errors="replace").split()
+    try:
+        pid = int(fields[0])
+    except (IndexError, ValueError):
+        pid = None
+    if pid is not None and pid > 0:
+        if pid == os.getpid():
+            return False
+        return bool(dispatch._process_gone(pid))
+    try:
+        expiry = float(fields[1])
+    except (IndexError, ValueError):
+        try:
+            expiry = lock_path.stat().st_mtime + dispatch.LOCK_GRACE_SECONDS
+        except FileNotFoundError:
+            return False  # vanished: caller retries exclusive creation without unlinking
+    return time.time() > expiry
+
+
+_HELD_OS_LOCKS_GUARD = threading.Lock()
+_HELD_OS_LOCKS: dict[tuple[Path, str], tuple[str, list[object]]] = {}
+_HELD_OS_LOCKS_BY_PATH: dict[str, list[object]] = {}
+
+
+def _lock_path_key(target_path):
+    return os.path.normcase(os.path.realpath(target_path))
+
+
+def _handoff_os_lock(path, temporary):
+    """On POSIX, when `atomic(path, ...)` replaces a file whose inode is currently locked by this process, flock the
+    replacement temp inode BEFORE `os.replace` and retain it in the held-lock list until `_release_todo_lock` runs,
+    so contenders can never slip onto the new inode during forward write or rollback."""
+    key = _lock_path_key(path)
+    with _HELD_OS_LOCKS_GUARD:
+        held_list = _HELD_OS_LOCKS_BY_PATH.get(key)
+    if held_list is None:
+        return None, None
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    hfd = os.open(temporary, os.O_RDONLY | nofollow | nonblock)
+    try:
+        import fcntl
+        fcntl.flock(hfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(hfd)
+        raise
+    with _HELD_OS_LOCKS_GUARD:
+        held_list.append(hfd)
+    return held_list, hfd
+
+
+def _open_os_lock(target_path, oslock_path):
+    """Open the per-target OS-lock handle: on POSIX, open `target_path` itself (a TODO file or `todo/` directory)
+    read-only with `O_NOFOLLOW | O_NONBLOCK` and verify it is a regular file or directory (creating no lock files in
+    `/tmp` or `.git/` and requiring no write access to `.git/`); on Windows, open the per-user temp `.oslock` file
+    for `msvcrt.locking`."""
+    if os.name == "nt":
+        oslock_path.parent.mkdir(parents=True, exist_ok=True)
+        return open(oslock_path, "a+b")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(target_path, os.O_RDONLY | nofollow | nonblock)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise Refused(f"lock target {target_path} is a symlink: refusing to use it") from None
+        raise
+    try:
+        st = os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode),
+                f"lock target {target_path} is not a regular file or directory: refusing to use it")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _try_os_lock(handle):
+    """Non-blocking exclusive OS lock attempt (`msvcrt.locking` on Windows, `fcntl.flock` on POSIX)."""
+    if os.name == "nt":
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _close_os_lock(handle):
+    if os.name == "nt":
+        handle.close()
+    else:
+        os.close(handle)
+
+
+def _acquire_os_lock(target_path, oslock_path, todo_lock, rel, action, deadline):
+    """Acquire a per-target OS-managed exclusive lock (`msvcrt.locking` on Windows, `fcntl.flock` on the target
+    file/directory inode on POSIX with live-inode verification across `atomic` replacement). Suspending a process
+    keeps the lock held indefinitely and process termination releases it immediately in the kernel."""
+    if os.name == "nt":
+        handle = _open_os_lock(target_path, oslock_path)
+        try:
+            while True:
+                try:
+                    _try_os_lock(handle)
+                    return handle
+                except OSError as exc:
+                    busy = isinstance(exc, (BlockingIOError, PermissionError)) or exc.errno in (
+                        errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, getattr(errno, "EDEADLK", -1),
+                    )
+                    if not busy:
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise Refused(
+                            f"another {action} is updating {rel} (lock {todo_lock}): {action} waits for it"
+                        ) from None
+                    time.sleep(0.05)
+        except BaseException:
+            _close_os_lock(handle)
+            raise
+    while True:
+        fd = _open_os_lock(target_path, oslock_path)
+        try:
+            _try_os_lock(fd)
+            st_fd = os.fstat(fd)
+            try:
+                st_now = os.lstat(target_path)
+            except FileNotFoundError:
+                st_now = None
+            if st_now is not None and (st_fd.st_ino, st_fd.st_dev) == (st_now.st_ino, st_now.st_dev):
+                return fd
+            _release_os_lock(fd)
+            fd = None
+            if time.monotonic() >= deadline:
+                raise Refused(f"another {action} is updating {rel} (lock {todo_lock}): {action} waits for it")
+            time.sleep(0.05)
+        except OSError as exc:
+            _close_os_lock(fd)
+            fd = None
+            busy = isinstance(exc, (BlockingIOError, PermissionError)) or exc.errno in (
+                errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK,
+            )
+            if not busy:
+                raise
+            if time.monotonic() >= deadline:
+                raise Refused(
+                    f"another {action} is updating {rel} (lock {todo_lock}): {action} waits for it"
+                ) from None
+            time.sleep(0.05)
+        except BaseException:
+            if fd is not None:
+                _close_os_lock(fd)
+            raise
+
+
+def _release_os_lock(handle):
+    """Release an OS-managed exclusive lock handle opened by `_acquire_os_lock`."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        _close_os_lock(handle)
+
+
+def _release_todo_lock(dispatch, todo_lock, todo_owned):
+    """Release `todo_lock` first, then release all OS-managed lock handles held for it (including any replaced inodes
+    handed off during `atomic` write or rollback)."""
+    with _HELD_OS_LOCKS_GUARD:
+        entry = _HELD_OS_LOCKS.pop((todo_lock, todo_owned), None)
+        handles = []
+        if entry is not None:
+            path_key, handles = entry
+            if _HELD_OS_LOCKS_BY_PATH.get(path_key) is handles:
+                del _HELD_OS_LOCKS_BY_PATH[path_key]
+    try:
+        dispatch.release_section(todo_lock, todo_owned)
+    finally:
+        for handle in reversed(handles):
+            _release_os_lock(handle)
+
+
+def _acquire_todo_lock(dispatch, path, rel, action="update", timeout_seconds=REPLAN_LOCK_SECONDS, wait_seconds=None):
+    """Take the exclusive per-target lock for `path` (a TODO file or the repo-wide `todo` root used by stamp and
+    unstamp).
+
+    An OS-managed exclusive lock (`msvcrt.locking` on Windows, `fcntl.flock` on the target's live inode with handoff
+    across `atomic` replacements on POSIX) serializes all recovery, write, and rollback phases so a suspended worker
+    keeps exclusive ownership indefinitely while a crashed worker's lock is released immediately by the kernel. Beneath
+    it, the companion `todo_lock` file interoperates with lockfile-only callers and clears an abandoned stale lock
+    only after re-verifying a dead owner under a live-PID-checked takeover file."""
+    if wait_seconds is None:
+        wait_seconds = TODO_LOCK_WAIT_SECONDS
+    todo_lock = dispatch.section_lock_path(path)
+    todo_owned = f"{os.getpid()} {time.time() + timeout_seconds + dispatch.LOCK_GRACE_SECONDS:.0f} {os.urandom(8).hex()}"
+    takeover = todo_lock.with_name(todo_lock.name + ".takeover")
+    oslock_path = todo_lock.with_name(todo_lock.name + ".oslock")
+    deadline = time.monotonic() + wait_seconds
+    os_handle = _acquire_os_lock(path, oslock_path, todo_lock, rel, action, deadline)
+    path_key = _lock_path_key(path)
+    held_list = [os_handle]
+
+    def _claimed():
+        with _HELD_OS_LOCKS_GUARD:
+            _HELD_OS_LOCKS[(todo_lock, todo_owned)] = (path_key, held_list)
+            _HELD_OS_LOCKS_BY_PATH[path_key] = held_list
+        return todo_lock, todo_owned
+
+    try:
+        while True:
+            if dispatch._create_exclusive(todo_lock, todo_owned):
+                return _claimed()
+            try:
+                observed = todo_lock.read_bytes()
+            except FileNotFoundError:
+                continue  # vanished between create and read: retry _create_exclusive, never unlink
+            except OSError:
+                observed = None
+            if observed is not None and _lock_owner_free(dispatch, todo_lock, observed):
+                if dispatch._create_exclusive(takeover, todo_owned):
+                    try:
+                        if dispatch._create_exclusive(todo_lock, todo_owned):
+                            return _claimed()
+                        try:
+                            current = todo_lock.read_bytes()
+                        except FileNotFoundError:
+                            if dispatch._create_exclusive(todo_lock, todo_owned):
+                                return _claimed()
+                            current = None
+                        except OSError:
+                            current = None
+                        if current is not None and _lock_owner_free(dispatch, todo_lock, current):
+                            try:
+                                if todo_lock.read_bytes() == current:
+                                    todo_lock.unlink()
+                            except FileNotFoundError:
+                                pass
+                            if dispatch._create_exclusive(todo_lock, todo_owned):
+                                return _claimed()
+                    finally:
+                        dispatch.release_section(takeover, todo_owned)
+                else:
+                    try:
+                        t_raw = takeover.read_bytes()
+                    except (FileNotFoundError, OSError):
+                        t_raw = None
+                    if t_raw is not None and _lock_owner_free(dispatch, takeover, t_raw):
+                        try:
+                            if takeover.read_bytes() == t_raw:
+                                takeover.unlink()
+                        except FileNotFoundError:
+                            pass
+            if time.monotonic() >= deadline:
+                raise Refused(f"another {action} is updating {rel} (lock {todo_lock}): {action} waits for it")
+            time.sleep(0.05)
+    except BaseException:
+        _release_os_lock(os_handle)
+        raise
+
+
+def _acquire_repo_lock(dispatch, root, action="update", wait_seconds=None):
+    """Repo-wide lock acquired before any per-TODO lock in stamp and unstamp so shared repo files
+    (todo/implementation-plan.md and docs/reviews/legacy-receipts.json) never race across different TODO files."""
+    return _acquire_todo_lock(dispatch, Path(root) / "todo", "todo/", action=action, wait_seconds=wait_seconds)
+
+
+def replan(root, ref, date, now):
+    """Re-plan a section whose review chain cannot settle (D00 T01 §9): keep its findings file as the next unused
+    `-chain<k>.md` beside it (never over a kept one), then replace its `Started:` line with `now` and keep the old
+    one in a dated Corrected note naming the kept chain. It runs under the section's review lock, the one the
+    dispatcher holds through a pass, so no pass lands in the file as it moves. Either step done already is not done
+    again, so a retry after a stop finishes the route. The writer then corrects the item, commits the section, and
+    runs a new plan review."""
+    root = Path(root)
+    require(re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) is not None, f"invalid date: {date}")
+    require(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z", now) is not None, f"invalid instant: {now}")
+    rows = graph(root)
+    require(ref in rows, "unresolved section: " + ref)
+    row = rows[ref]
+    require(not row.done, f"{ref} is stamped: a stamped section is reopened with unstamp, not re-planned")
+    started = STARTED.search(row.body)
+    require(started is not None, f"{ref} has no '> **Started:**' line: re-plan a section whose build began")
+    findings_rel = section_findings(root, ref)
+    own = _contained_path(root, findings_rel, "findings file")
+    dispatch = review_dispatch()
+    try:
+        dispatch.lock_section(own, REPLAN_LOCK_SECONDS)
+    except dispatch.Refused as exc:
+        raise Refused(f"{exc}: replan waits for it") from None
+    try:
+        path = root / row.path
+        todo_lock, todo_owned = _acquire_todo_lock(dispatch, path, row.path, action="replan")
+        try:
+            # Re-validate eligibility and path containment under the TODO lock before moving or recording anything.
+            fresh_rows = graph(root)
+            require(ref in fresh_rows, "unresolved section: " + ref)
+            fresh_row = fresh_rows[ref]
+            require(not fresh_row.done, f"{ref} is stamped: a stamped section is reopened with unstamp, not re-planned")
+            fresh_started = STARTED.search(fresh_row.body)
+            require(fresh_started is not None, f"{ref} has no '> **Started:**' line: re-plan a section whose build began")
+            own = _contained_path(root, findings_rel, "findings file")
+            chains = kept_chain_files(root, ref)
+            for chain_file in chains:
+                _contained_path(root, chain_file.relative_to(root).as_posix(), "kept chain")
+            moved = None
+            moved_rel = None
+            if own.exists():
+                number = max([int(KEPT_CHAIN.search(p.name)[1]) for p in chains], default=0) + 1
+                moved = own.with_name(f"{own.stem}-chain{number}.md")
+                moved_rel = moved.relative_to(root).as_posix()
+                _contained_path(root, moved_rel, "archive path")
+                require(not moved.exists(), f"{moved} exists: a kept chain is never written over")
+                kept = moved
+            else:
+                require(bool(chains), f"{ref} has no findings file to keep: nothing to re-plan")
+                kept = chains[-1]
+                _contained_path(root, kept.relative_to(root).as_posix(), "kept chain")
+            kept_rel = kept.relative_to(root).as_posix()
+            if REPLANNED.search(fresh_row.body) and any(m == kept_rel for m in REPLANNED.findall(fresh_row.body)):
+                return {"kept": kept_rel, "started": fresh_started.group(0), "done": "already"}
+            old = fresh_started.group(0)[len("> **Started:** "):]
+            body = fresh_row.body.replace(
+                fresh_started.group(0),
+                f"> **Started:** {now}\n\n**Corrected {date}:** re-planned with `todo-graph.py "
+                f"replan`; the build first began at {old}; its review chain is kept as `{kept_rel}`.", 1)
+            original_bytes = path.read_bytes()
+            text = read_text(path)
+            require(text.count(fresh_row.body) == 1, f"section body is not unique in {fresh_row.path}")
+            updated = text.replace(fresh_row.body, body)
+            if moved is not None:
+                _replace_contained(root, findings_rel, moved_rel)
+            _ATOMIC_STATE.replaced = False
+            try:
+                atomic(path, updated)
+            except BaseException as exc:
+                # Undo the archive move unless atomic() already published the updated TODO.
+                # For Exception (Refused, PermissionError/sharing violation), os.replace did not publish when
+                # _ATOMIC_STATE.replaced is False, so rollback succeeds even if path cannot be reopened on Windows.
+                # For async BaseException (KeyboardInterrupt), also inspect path bytes in case interruption landed
+                # between os.replace and setting _ATOMIC_STATE.replaced.
+                already_published = getattr(_ATOMIC_STATE, "replaced", False)
+                if not already_published and not isinstance(exc, Exception):
+                    try:
+                        already_published = path.read_bytes() != original_bytes
+                    except OSError:
+                        # An unreadable destination during async BaseException (sharing violation or status error)
+                        # cannot prove the old TODO is still on disk; keep moved_rel archived conservatively so a
+                        # retry either returns "already" (if published) or "noted" (if unpublished).
+                        already_published = True
+                if not already_published and moved is not None and moved.exists() and not own.exists():
+                    _replace_contained(root, moved_rel, findings_rel)
+                raise
+            return {"kept": kept_rel, "started": f"> **Started:** {now}", "done": "moved" if moved else "noted"}
+        finally:
+            _release_todo_lock(dispatch, todo_lock, todo_owned)
+    finally:
+        dispatch._release_held()
+
+
 def review_rounds(root=ROOT):
     """Rounds spent per stamped section, from each receipt (or its findings files, for receipts older than the
     rounds_spent field), and a summary for tuning the cap."""
@@ -2009,21 +2918,32 @@ def review_rounds(root=ROOT):
     sections = []
     for row in ordered(graph(root)):
         if not row.done or not row.receipt:
+            # A section re-planned and not yet stamped: its kept chains are the history its new chain builds on.
+            chains = kept_chains(root, row.ref) if not row.done else []
+            if chains:
+                sections.append({"ref": row.ref, "open": True, "kept_chains": chains})
             continue
         data = json.loads(read_text(root / row.receipt))
         spent = data.get("rounds_spent") or rounds_recorded(root, data["reviews"])
-        sections.append({"ref": row.ref, "rounds_spent": spent, "round_cap": data.get("round_cap"),
-                         "verdicts": [r["verdict"] for r in data["reviews"]],
-                         "cap_outcome": data.get("cap_outcome"),
-                         "completion": (data.get("completion") or {}).get("verdict")})
-    spent = [s["rounds_spent"] for s in sections]
+        entry = {"ref": row.ref, "rounds_spent": spent, "round_cap": data.get("round_cap"),
+                 "verdicts": [r["verdict"] for r in data["reviews"]],
+                 "cap_outcome": data.get("cap_outcome"),
+                 "completion": (data.get("completion") or {}).get("verdict")}
+        if "passes_spent" in data:
+            entry.update(passes_spent=data["passes_spent"], pass_cap=data["pass_cap"])
+        chains = kept_chains(root, row.ref)
+        if chains:
+            entry["kept_chains"] = chains
+        sections.append(entry)
+    spent = [s["rounds_spent"] for s in sections if "rounds_spent" in s]
     return {"cap": REVIEW_ROUND_CAP, "sections": sections,
-            "summary": {"stamped": len(sections), "rounds": sum(spent),
+            "summary": {"stamped": len(spent), "rounds": sum(spent),
                         "mean": round(sum(spent) / len(spent), 2) if spent else None,
                         "max": max(spent, default=None),
-                        "stopped_at_cap": sum(any(v.startswith("stopped-at-") for v in s["verdicts"])
+                        "stopped_at_cap": sum(any(v.startswith("stopped-at-") for v in s.get("verdicts", ()))
                                               for s in sections),
-                        "stopped_low_severity": sum("stopped-low-severity" in s["verdicts"] for s in sections)}}
+                        "capped": sum(s.get("completion") == "capped" for s in sections),
+                        "stopped_low_severity": sum("stopped-low-severity" in s.get("verdicts", ()) for s in sections)}}
 
 
 def same_request(persisted, data):
@@ -2038,6 +2958,15 @@ def same_request(persisted, data):
              "completion": "completion review"}
     return [label for key, label in names.items()
             if held.get(key) != json.loads(json.dumps(data.get(key)))]
+
+
+def capped_targets_ok(data, row, rows, stamped, ref):
+    """A capped section's gaps are filed to open sections of its own phase, so none ships without open work."""
+    if stamped or data["completion"]["verdict"] != "capped":
+        return
+    for target in data["completion"]["filed"]:
+        require(target in rows and not rows[target].done and rows[target].phase == row.phase,
+                f"a capped section's gap is filed as an open section of its own phase, and {target} is not one: {ref}")
 
 
 def stamp(root, ref, sha, reviews, checks, date, sync_plan=False, cap_outcome=None, completion=None, plan=None):
@@ -2082,6 +3011,8 @@ def stamp(root, ref, sha, reviews, checks, date, sync_plan=False, cap_outcome=No
     data["completion"] = completion_record(root, completion, ref, sha)
     for target in data["completion"]["filed"]:
         require(target in rows, f"completion gap filed as {target}, which does not resolve: {ref}")
+    # Checked when the stamp is made, not when its receipt is read back: the filed section closes later.
+    capped_targets_ok(data, row, rows, stamped, ref)
     data["rounds_spent"] = rounds_recorded(root, reviews)
     data["round_cap"] = REVIEW_ROUND_CAP
     if stopped:
@@ -2096,64 +3027,85 @@ def stamp(root, ref, sha, reviews, checks, date, sync_plan=False, cap_outcome=No
         held = dispatch.read_findings((root / data["plan"]["report"]).read_bytes().decode("utf-8"))
         data["passes_spent"] = 3 + sum(1 for e in held["reconciliations"]
                                        if dispatch.returned_one_pass(e, "reconciliation"))
-        data["pass_cap"] = dispatch.review_pin.pass_cap(data["schedule"])
+        data["pass_cap"] = section_cap(root, data["schedule"], sha)[0] if data["completion"]["verdict"] == "capped" \
+            else dispatch.review_pin.pass_cap(data["schedule"])
     receipt_data_ok(data, ref, sha, root=root, surface=field(row.body, "Surface") == "yes")
     receipt_path = root / receipt
     plan_path = root / plan_file(root)
-    # A receipt already on disk is what a stamp killed between its writes leaves. It is replaced (or, once the TODO
-    # file carries the stamp, accepted) only when it records this same request; any other is refused untouched.
-    receipt_before = receipt_path.read_bytes() if receipt_path.is_file() else None
-    if stamped or receipt_before is not None:
-        differs = same_request(receipt_before, data)
-        if stamped:
-            require(receipt_before is not None and not differs, f"already verified: {ref}"
-                    + (f" (receipt {receipt} " + ("is missing)" if receipt_before is None
-                                                  else "records a different " + ", ".join(differs) + ")")))
-            fresh = plan_path.is_file() and read_text(plan_path) == projection(root)
-            if (sync_plan or plan_path.is_file()) and not fresh:
-                projections(root, sync=True)  # the retry of a stamp that was cut short before its plan write
-            return receipt
-        require(not differs, f"receipt already exists: {receipt} (a leftover that records a different "
-                             + ", ".join(differs) + "); nothing was written")
     path = root / row.path
-    original_bytes = path.read_bytes()
-    original = read_text(path)
-    text = original
-    body = row.body
-    new_body = re.sub(r"^- \[ \] (Commit:.+)$", r"- [x] \1", body, flags=M_FLAG)
-    new_body += f"\n\n> **Verified:** {date} | §{row.number} | {sha}\n> **Review:** `{receipt}`"
-    require(text.count(body) == 1, f"section body is not unique in {row.path}")
-    text = text.replace(body, new_body)
-    line = re.compile(r"^(\|\s*\d+\s*\|\s*§" + str(row.number) + r"\s*\|[^\n]*\|\s*)\[ \](\s*\|)$", re.M)
-    require(len(line.findall(text)) == 1, f"implementation row not found: {ref}")
-    text = line.sub(r"\1[x]\2", text)
-    siblings = [r for r in rows.values() if r.path == row.path and r.ref != ref]
-    if all(r.done for r in siblings):
-        text, n = re.subn(r"\A(---\n(?:.*\n)*?)status: [a-z]+\n", r"\1status: done\n", text, count=1)
-        require(n == 1, f"frontmatter status not found: {row.path}")
-    original_plan_bytes = plan_path.read_bytes() if plan_path.is_file() else None
+    repo_lock, repo_owned = _acquire_repo_lock(dispatch, root, action="stamp")
     try:
-        atomic(receipt_path, json.dumps(data, indent=2) + "\n")
-        atomic(path, text)
-        graph(root)
-        if sync_plan or original_plan_bytes is not None:
-            projections(root, sync=True)
-    except BaseException:  # an interrupt between writes must roll back as an error does
-        if receipt_before is None:
-            receipt_path.unlink(missing_ok=True)
-        elif not receipt_path.is_file() or receipt_path.read_bytes() != receipt_before:
-            atomic(receipt_path, receipt_before)  # the leftover this call replaced goes back as it was
+        todo_lock, todo_owned = _acquire_todo_lock(dispatch, path, row.path, action="stamp")
         try:
-            if not path.is_file() or path.read_bytes() != original_bytes:
-                atomic(path, original_bytes)
+            rows = graph(root)
+            require(ref in rows, "unresolved section: " + ref)
+            row = rows[ref]
+            stamped = row.done
+            capped_targets_ok(data, row, rows, stamped, ref)
+            if not stamped:
+                require(all(settled(d, rows) for d in row.depends),
+                        f"open prerequisite, or one resting on a reopened section: {ref}")
+                require(not row.waiting, f"still waiting on {', '.join(row.waiting)}: {ref}")
+                open_items = re.findall(r"^- \[ \] (?!Commit:)(.+)$", row.body, re.M)
+                require(not open_items,
+                        f"unticked checklist items in {ref}: {open_items[0] if open_items else ''}")
+            # A receipt already on disk is what a stamp killed between its writes leaves. It is replaced (or, once the TODO
+            # file carries the stamp, accepted) only when it records this same request; any other is refused untouched.
+            receipt_before = receipt_path.read_bytes() if receipt_path.is_file() else None
+            if stamped or receipt_before is not None:
+                differs = same_request(receipt_before, data)
+                if stamped:
+                    require(receipt_before is not None and not differs, f"already verified: {ref}"
+                            + (f" (receipt {receipt} " + ("is missing)" if receipt_before is None
+                                                          else "records a different " + ", ".join(differs) + ")")))
+                    fresh = plan_path.is_file() and read_text(plan_path) == projection(root)
+                    if (sync_plan or plan_path.is_file()) and not fresh:
+                        projections(root, sync=True)  # the retry of a stamp that was cut short before its plan write
+                    return receipt
+                require(not differs, f"receipt already exists: {receipt} (a leftover that records a different "
+                                     + ", ".join(differs) + "); nothing was written")
+            original_bytes = path.read_bytes()
+            original = read_text(path)
+            text = original
+            body = row.body
+            new_body = re.sub(r"^- \[ \] (Commit:.+)$", r"- [x] \1", body, flags=M_FLAG)
+            new_body += f"\n\n> **Verified:** {date} | §{row.number} | {sha}\n> **Review:** `{receipt}`"
+            require(text.count(body) == 1, f"section body is not unique in {row.path}")
+            text = text.replace(body, new_body)
+            line = re.compile(r"^(\|\s*\d+\s*\|\s*§" + str(row.number) + r"\s*\|[^\n]*\|\s*)\[ \](\s*\|)$", re.M)
+            require(len(line.findall(text)) == 1, f"implementation row not found: {ref}")
+            text = line.sub(r"\1[x]\2", text)
+            siblings = [r for r in rows.values() if r.path == row.path and r.ref != ref]
+            if all(r.done for r in siblings):
+                text, n = re.subn(r"\A(---\n(?:.*\n)*?)status: [a-z]+\n", r"\1status: done\n", text, count=1)
+                require(n == 1, f"frontmatter status not found: {row.path}")
+            original_plan_bytes = plan_path.read_bytes() if plan_path.is_file() else None
+            try:
+                atomic(receipt_path, json.dumps(data, indent=2) + "\n")
+                atomic(path, text)
+                graph(root)
+                if sync_plan or original_plan_bytes is not None:
+                    projections(root, sync=True)
+            except BaseException:  # an interrupt between writes must roll back as an error does
+                if receipt_before is None:
+                    receipt_path.unlink(missing_ok=True)
+                elif not receipt_path.is_file() or receipt_path.read_bytes() != receipt_before:
+                    atomic(receipt_path, receipt_before)  # the leftover this call replaced goes back as it was
+                try:
+                    if not path.is_file() or path.read_bytes() != original_bytes:
+                        atomic(path, original_bytes)
+                finally:
+                    if original_plan_bytes is not None:
+                        if not plan_path.is_file() or plan_path.read_bytes() != original_plan_bytes:
+                            atomic(plan_path, original_plan_bytes)
+                    elif plan_path.exists():
+                        plan_path.unlink(missing_ok=True)
+                raise
+            return receipt
         finally:
-            if original_plan_bytes is not None:
-                if not plan_path.is_file() or plan_path.read_bytes() != original_plan_bytes:
-                    atomic(plan_path, original_plan_bytes)
-            elif plan_path.exists():
-                plan_path.unlink(missing_ok=True)
-        raise
-    return receipt
+            _release_todo_lock(dispatch, todo_lock, todo_owned)
+    finally:
+        _release_todo_lock(dispatch, repo_lock, repo_owned)
 
 
 def adopt_stamps(root=ROOT, phase_map=None, date=None):
@@ -2245,50 +3197,60 @@ def unstamp(root, ref, reason, date):
     require(ref in rows, "unresolved section: " + ref)
     row = rows[ref]
     require(row.done, f"not stamped: {ref}")
-    stamp_lines = re.compile(r"\n\n> \*\*Verified:\*\* [^\n]*\n> \*\*Review:\*\* `[^`\n]*`")
-    require(len(stamp_lines.findall(row.body)) == 1, f"stamp lines not found: {ref}")
-    receipt_path = root / row.receipt
-    revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}.json")
-    n = 2
-    while revoked_path.exists():
-        revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}-{n}.json")
-        n += 1
-    revoked = revoked_path.relative_to(root).as_posix()
-    body = stamp_lines.sub("", row.body)
-    body = re.sub(r"^- \[x\] (Commit:.+)$", r"- [ ] \1", body, flags=re.M)
-    body += f"\n\n> **Unstamped:** {date}: {reason.strip()} (revoked receipt `{revoked}`)"
+    dispatch = _todo_lock_backend()
     path = root / row.path
-    original_bytes = path.read_bytes()
-    text = read_text(path)
-    require(text.count(row.body) == 1, f"section body is not unique in {row.path}")
-    text = text.replace(row.body, body)
-    line = re.compile(r"^(\|\s*\d+\s*\|\s*§" + str(row.number) + r"\s*\|[^\n]*\|\s*)\[x\](\s*\|)$", re.M)
-    require(len(line.findall(text)) == 1, f"implementation row not found: {ref}")
-    text = line.sub(r"\1[ ]\2", text)
-    text = re.sub(r"\A(---\n(?:.*\n)*?)status: done\n", r"\1status: active\n", text, count=1)
-    receipt_bytes = receipt_path.read_bytes()
-    plan_path = root / plan_file(root)
-    original_plan_bytes = plan_path.read_bytes() if plan_path.is_file() else None
+    repo_lock, repo_owned = _acquire_repo_lock(dispatch, root, action="unstamp")
     try:
-        atomic(revoked_path, receipt_bytes)
-        atomic(path, text)
-        receipt_path.unlink()
-        graph(root)
-        if original_plan_bytes is not None:
-            projections(root, sync=True)
-    except BaseException:  # an interrupt between writes must roll back as an error does
+        todo_lock, todo_owned = _acquire_todo_lock(dispatch, path, row.path, action="unstamp")
         try:
-            if not receipt_path.is_file():
-                atomic(receipt_path, receipt_bytes)
-            revoked_path.unlink(missing_ok=True)
-            if not path.is_file() or path.read_bytes() != original_bytes:
-                atomic(path, original_bytes)
+            rows = graph(root)
+            require(ref in rows, "unresolved section: " + ref)
+            row = rows[ref]
+            require(row.done, f"not stamped: {ref}")
+            stamp_lines = re.compile(r"\n\n> \*\*Verified:\*\* [^\n]*\n> \*\*Review:\*\* `[^`\n]*`")
+            require(len(stamp_lines.findall(row.body)) == 1, f"stamp lines not found: {ref}")
+            receipt_path = root / row.receipt
+            revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}.json")
+            n = 2
+            while revoked_path.exists():
+                revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}-{n}.json")
+                n += 1
+            revoked = revoked_path.relative_to(root).as_posix()
+            body = stamp_lines.sub("", row.body)
+            body = re.sub(r"^- \[x\] (Commit:.+)$", r"- [ ] \1", body, flags=re.M)
+            body += f"\n\n> **Unstamped:** {date}: {reason.strip()} (revoked receipt `{revoked}`)"
+            original_bytes = path.read_bytes()
+            text = read_text(path)
+            require(text.count(row.body) == 1, f"section body is not unique in {row.path}")
+            text = text.replace(row.body, body)
+            line = re.compile(r"^(\|\s*\d+\s*\|\s*§" + str(row.number) + r"\s*\|[^\n]*\|\s*)\[x\](\s*\|)$", re.M)
+            require(len(line.findall(text)) == 1, f"implementation row not found: {ref}")
+            text = line.sub(r"\1[ ]\2", text)
+            text = re.sub(r"\A(---\n(?:.*\n)*?)status: done\n", r"\1status: active\n", text, count=1)
+            plan_path = root / plan_file(root)
+            original_plan_bytes = plan_path.read_bytes() if plan_path.is_file() else None
+            try:
+                atomic(path, text)
+                os.replace(receipt_path, revoked_path)
+                graph(root)
+                if original_plan_bytes is not None:
+                    projections(root, sync=True)
+            except BaseException:  # an interrupt between writes must roll back as an error does
+                try:
+                    if not receipt_path.is_file() and revoked_path.is_file():
+                        os.replace(revoked_path, receipt_path)
+                    if not path.is_file() or path.read_bytes() != original_bytes:
+                        atomic(path, original_bytes)
+                finally:
+                    if original_plan_bytes is not None and (not plan_path.is_file()
+                                                            or plan_path.read_bytes() != original_plan_bytes):
+                        atomic(plan_path, original_plan_bytes)
+                raise
+            return revoked
         finally:
-            if original_plan_bytes is not None and (not plan_path.is_file()
-                                                    or plan_path.read_bytes() != original_plan_bytes):
-                atomic(plan_path, original_plan_bytes)
-        raise
-    return revoked
+            _release_todo_lock(dispatch, todo_lock, todo_owned)
+    finally:
+        _release_todo_lock(dispatch, repo_lock, repo_owned)
 
 
 def _adopted_section(root, ref):
@@ -2334,70 +3296,76 @@ def _unstamp_adopted(root, ref, reason, date):
     faults reopening exposes in it are expected; any other fault, before or after the change (a section reopened
     earlier and not yet repaired included), refuses it and rolls everything back, the registry included."""
     row = _adopted_section(root, ref)  # from the tree: a changed body or receipt drops it from the graph
-    elsewhere = _faults_elsewhere(root, ref, row.path)
-    require(not elsewhere, "unstamp refused: reopening " + ref + " leaves faults elsewhere:\n  " +
-            "\n  ".join(elsewhere))
-    registry = root / f"{receipts_folder(root)}/{LEGACY_RECEIPTS}"
-    registry_bytes = registry.read_bytes()
-    data = json.loads(registry_bytes.decode("utf-8"))
-    entry = data["adopted"].pop(ref)
-    receipt_path = root / entry["review"] if entry["review"] else None
-    if receipt_path is not None and not receipt_path.is_file():
-        receipt_path = None  # the receipt it recorded is gone: nothing to keep as revoked
-    revoked_path = None
-    if receipt_path is not None:
-        revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}{receipt_path.suffix}")
-        n = 2
-        while revoked_path.exists():
-            revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}-{n}{receipt_path.suffix}")
-            n += 1
-    body = re.sub(r"\n*^> \*\*(?:Verified|Review):\*\*[^\n]*$", "", row.body, flags=re.M)
-    body = re.sub(r"^- \[x\] (Commit:.+)$", r"- [ ] \1", body, flags=re.M)
-    note = f" (revoked receipt `{revoked_path.relative_to(root).as_posix()}`)" if revoked_path else ""
-    body += f"\n\n> **Unstamped:** {date}: {reason.strip()}{note}"
+    dispatch = _todo_lock_backend()
     path = root / row.path
-    original_bytes = path.read_bytes()
-    text = read_text(path)
-    require(text.count(row.body) == 1, f"section body is not unique in {row.path}")
-    text = text.replace(row.body, body)
-    # The box may be ticked or not: adoption reads a section's stamp from its body, whatever its row says.
-    line = re.compile(r"^(\|\s*\d+\s*\|\s*§" + str(row.number) + r"\s*\|[^\n]*\|\s*)\[[x ]\](\s*\|)$", re.M)
-    require(len(line.findall(text)) == 1, f"implementation row not found: {ref}")
-    text = line.sub(r"\1[ ]\2", text)
-    text = re.sub(r"\A(---\n(?:.*\n)*?)status: done\n", r"\1status: active\n", text, count=1)
-    receipt_bytes = receipt_path.read_bytes() if receipt_path is not None else None
-    plan_path = root / plan_file(root)
-    original_plan_bytes = plan_path.read_bytes() if plan_path.is_file() else None
+    repo_lock, repo_owned = _acquire_repo_lock(dispatch, root, action="unstamp")
     try:
-        if revoked_path is not None:
-            atomic(revoked_path, receipt_bytes)
-        atomic(registry, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-        atomic(path, text)
-        if receipt_path is not None:
-            receipt_path.unlink()
-        others = _faults_elsewhere(root, ref, row.path)
-        require(not others, "unstamp rolled back: reopening " + ref + " leaves faults elsewhere:\n  " +
-                "\n  ".join(others))
-        remaining = []
-        graph(root, remaining)
-        if original_plan_bytes is not None and not remaining:  # a reopened section in its own format waits for repair:
-            projections(root, sync=True)  # the plan syncs then, and the pre-commit hook asks for both
-    except BaseException:  # an interrupt between writes must roll back as an error does
+        todo_lock, todo_owned = _acquire_todo_lock(dispatch, path, row.path, action="unstamp")
         try:
+            row = _adopted_section(root, ref)
+            elsewhere = _faults_elsewhere(root, ref, row.path)
+            require(not elsewhere, "unstamp refused: reopening " + ref + " leaves faults elsewhere:\n  " +
+                    "\n  ".join(elsewhere))
+            registry = root / f"{receipts_folder(root)}/{LEGACY_RECEIPTS}"
+            registry_bytes = registry.read_bytes()
+            data = json.loads(registry_bytes.decode("utf-8"))
+            require(ref in data.get("adopted", {}), f"not stamped: {ref}")
+            entry = data["adopted"].pop(ref)
+            receipt_path = root / entry["review"] if entry["review"] else None
             if receipt_path is not None and not receipt_path.is_file():
-                atomic(receipt_path, receipt_bytes)
-            if revoked_path is not None:
-                revoked_path.unlink(missing_ok=True)
-            if registry.read_bytes() != registry_bytes:
-                atomic(registry, registry_bytes)
-            if not path.is_file() or path.read_bytes() != original_bytes:
-                atomic(path, original_bytes)
+                receipt_path = None  # the receipt it recorded is gone: nothing to keep as revoked
+            revoked_path = None
+            if receipt_path is not None:
+                revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}{receipt_path.suffix}")
+                n = 2
+                while revoked_path.exists():
+                    revoked_path = receipt_path.with_name(f"{receipt_path.stem}.revoked-{date}-{n}{receipt_path.suffix}")
+                    n += 1
+            body = re.sub(r"\n*^> \*\*(?:Verified|Review):\*\*[^\n]*$", "", row.body, flags=re.M)
+            body = re.sub(r"^- \[x\] (Commit:.+)$", r"- [ ] \1", body, flags=re.M)
+            note = f" (revoked receipt `{revoked_path.relative_to(root).as_posix()}`)" if revoked_path else ""
+            body += f"\n\n> **Unstamped:** {date}: {reason.strip()}{note}"
+            original_bytes = path.read_bytes()
+            text = read_text(path)
+            require(text.count(row.body) == 1, f"section body is not unique in {row.path}")
+            text = text.replace(row.body, body)
+            # The box may be ticked or not: adoption reads a section's stamp from its body, whatever its row says.
+            line = re.compile(r"^(\|\s*\d+\s*\|\s*§" + str(row.number) + r"\s*\|[^\n]*\|\s*)\[[x ]\](\s*\|)$", re.M)
+            require(len(line.findall(text)) == 1, f"implementation row not found: {ref}")
+            text = line.sub(r"\1[ ]\2", text)
+            text = re.sub(r"\A(---\n(?:.*\n)*?)status: done\n", r"\1status: active\n", text, count=1)
+            plan_path = root / plan_file(root)
+            original_plan_bytes = plan_path.read_bytes() if plan_path.is_file() else None
+            try:
+                atomic(registry, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+                atomic(path, text)
+                if revoked_path is not None:
+                    os.replace(receipt_path, revoked_path)
+                others = _faults_elsewhere(root, ref, row.path)
+                require(not others, "unstamp rolled back: reopening " + ref + " leaves faults elsewhere:\n  " +
+                        "\n  ".join(others))
+                remaining = []
+                graph(root, remaining)
+                if original_plan_bytes is not None and not remaining:  # a reopened section in its own format waits for repair:
+                    projections(root, sync=True)  # the plan syncs then, and the pre-commit hook asks for both
+            except BaseException:  # an interrupt between writes must roll back as an error does
+                try:
+                    if revoked_path is not None and not receipt_path.is_file() and revoked_path.is_file():
+                        os.replace(revoked_path, receipt_path)
+                    if registry.read_bytes() != registry_bytes:
+                        atomic(registry, registry_bytes)
+                    if not path.is_file() or path.read_bytes() != original_bytes:
+                        atomic(path, original_bytes)
+                finally:
+                    if original_plan_bytes is not None and (not plan_path.is_file()
+                                                            or plan_path.read_bytes() != original_plan_bytes):
+                        atomic(plan_path, original_plan_bytes)
+                raise
+            return revoked_path.relative_to(root).as_posix() if revoked_path else "none (no receipt was recorded)"
         finally:
-            if original_plan_bytes is not None and (not plan_path.is_file()
-                                                    or plan_path.read_bytes() != original_plan_bytes):
-                atomic(plan_path, original_plan_bytes)
-        raise
-    return revoked_path.relative_to(root).as_posix() if revoked_path else "none (no receipt was recorded)"
+            _release_todo_lock(dispatch, todo_lock, todo_owned)
+    finally:
+        _release_todo_lock(dispatch, repo_lock, repo_owned)
 
 
 def suspects(root, ref):

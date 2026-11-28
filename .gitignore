@@ -42,3 +42,5 @@ coverage/
 
 # Python bytecode from the TODO tooling
 __pycache__/
+
+.private/
