@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "gemail",
   "agent": "claude",
-  "model": "claude-opus-5-5",
+  "model": "opus",
   "effort": "high",
   "runners": {
     "agy": {
