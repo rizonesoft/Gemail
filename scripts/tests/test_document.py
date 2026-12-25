@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import re
 import shlex
@@ -12,13 +13,42 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1]
 ROOT = SCRIPTS.parent  # the kit's templates, or an installed project
 DOC = ROOT / "docs" / "unattended-run.md"
-README = ROOT.parent / "README.md" if ROOT.name == "templates" else None
+# The SDK's own tree: the kit's templates in Conclave-SDK (kits/unattended/templates beside forge.py), never a project
+# that happens to sit in folders of those names.
+IN_KIT = (ROOT.name == "templates" and ROOT.parent.name == "unattended" and ROOT.parent.parent.name == "kits"
+          and (ROOT.parent.parent.parent / "forge.py").is_file())
+README = ROOT.parent / "README.md" if IN_KIT else None
 INVOKE = re.compile(r"python3 scripts/unattended-run\.py((?: [^`\n]+)?)")
 # Every operation the page must show an example of, as the command and the options it names.
 REQUIRED = {("start",), ("start", "--agent"), ("start", "--ships"), ("status",), ("attach",), ("attach", "--watch"),
             ("stop",), ("shortcut",), ("shortcut", "--remove")}
 SOURCES = ("unattended-run.py", "unattended-preflight.py", "unattended-shortcut.ps1")
 HOOKS = {".claude": ".claude/settings.json", ".agents": ".agents/hooks.json", ".codex": ".codex/hooks.json"}
+PROJECT = ROOT
+AGENT_FOLDERS = {"agy": ".agents", "claude": ".claude", "codex": ".codex"}
+
+
+def installed_agents(kit: str) -> frozenset[str]:
+    """The agents whose copies of `kit` this tree holds: all three in the SDK's templates; in an installed project
+    the `kits.<kit>.agents` that forge wrote to its `.conclave/kits.json`. A missing or invalid record is an error,
+    never an empty set, which would pass every copy check while checking nothing."""
+    if IN_KIT:
+        return frozenset(AGENT_FOLDERS)
+    record = PROJECT / ".conclave" / "kits.json"
+    try:
+        agents = json.loads(record.read_text(encoding="utf-8"))["kits"][kit]["agents"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError(f"{record}: no agents recorded for the {kit} kit ({exc!r}): "
+                           f"run `python forge.py record <project> {kit}` from Conclave-SDK") from exc
+    if (not isinstance(agents, list) or not agents or not all(isinstance(a, str) for a in agents)
+            or agents != sorted(set(agents)) or not set(agents) <= set(AGENT_FOLDERS)):
+        raise RuntimeError(f"{record}: kits.{kit}.agents is {agents!r}, not a sorted list of distinct names from "
+                           f"{sorted(AGENT_FOLDERS)}: "
+                           f"run `python forge.py record <project> {kit}` from Conclave-SDK")
+    return frozenset(agents)
+
+
+INSTALLED = installed_agents("unattended")
 
 
 def load_run():
@@ -81,14 +111,22 @@ class DocumentTest(unittest.TestCase):
 
     def test_the_page_states_the_shortcuts_exact_invocation(self):
         # Filed from the completion review of D02 T02 §10.
-        self.assertIn("runs `wsl.exe -d <distro> --cd <project in WSL> --exec bash -lc <start command>`", self.text)
+        self.assertIn("runs `wsl.exe -d <distro> --cd <project in WSL> --exec bash -lc <command>`", self.text)
 
+
+    def test_the_page_tells_the_operator_how_to_watch_stop_and_keep_the_links_current(self):
+        # D02 T02 §12: the Watch and Stop links, the read-only option, Stop's question, and the refresh after an update.
+        for said in ("`<Title> - Watch run`", "`<Title> - Stop run`", "`attach --watch` attaches read-only",
+                     "runs `stop` only when you type `y`", "`build/unattended-shortcuts.json`",
+                     "`pwsh scripts/unattended-shortcut.ps1 -Refresh`", "`pwsh scripts/unattended-shortcut.ps1 -Check`",
+                     "`python forge.py update`", "within the last 15 minutes"):
+            with self.subTest(said=said):
+                self.assertIn(said, self.text)
 
 class SkillTest(unittest.TestCase):
     def test_each_agents_copy_carries_the_triggers_the_rules_and_its_own_hook(self):
-        installed = {f: h for f, h in HOOKS.items() if (ROOT / f / "skills" / "unattended-run").is_dir()}
-        self.assertIn(".claude", installed)  # Gemail installs the Claude Code copy only
-        for folder, hook in installed.items():
+        for folder in sorted(AGENT_FOLDERS[agent] for agent in INSTALLED):
+            hook = HOOKS[folder]
             with self.subTest(folder):
                 text = (ROOT / folder / "skills" / "unattended-run" / "SKILL.md").read_text(encoding="utf-8")
                 front, body = text.split("\n---\n", 1)
@@ -103,7 +141,7 @@ class SkillTest(unittest.TestCase):
                 self.assertIn(f"`{hook}`", body)
                 for other in set(HOOKS.values()) - {hook}:
                     self.assertNotIn(other, body)
-        if ".codex" in installed:
+        if "codex" in INSTALLED:
             self.assertTrue((ROOT / ".codex/skills/unattended-run/agents/openai.yaml").is_file())
 
 

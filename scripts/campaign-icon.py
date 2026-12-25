@@ -14,13 +14,14 @@ from two large renders of a project's icon, the detailed one for 96 pixels and u
 `overlay` marks an everyday link (one a person opens, where a campaign link starts a run): the badge drawn as a
 rounded square, at the badge's size and place, in the mark's colour inside the same white ring, with the mark in
 white from 32 pixels up. Its marks are the
-three runners' (`claude`, `codex`, `agy`), `wordpress` and `site` (a globe drawn here).
+three runners' (`claude`, `codex`, `agy`), `wordpress`, `vscode` and `site` (a globe drawn here).
 
 The marks are the official Claude symbol and Google Gemini sparkle (path data from their Wikimedia Commons files,
 Claude_AI_symbol.svg and Google_Gemini_icon_2025.svg), trademarks of Anthropic and Google, drawn only into a
 launcher icon on the operator's own machine; the Codex badge carries the OpenAI blossom logo. The `wordpress`
 mark is the WordPress logo (Wikimedia Commons, WordPress_blue_logo.svg), the WordPress Foundation's trademark, drawn
-the same way and only there. Everything here is the Python
+the same way and only there, and the `vscode` mark the outline of the Visual Studio Code logo (its own
+code-icon.svg), Microsoft's trademark, likewise. Everything here is the Python
 standard library: PNG is read and written with zlib, the marks are rasterised from their path data, and every edge
 is supersampled.
 """
@@ -35,9 +36,11 @@ import sys
 import zlib
 
 USAGE = ("usage: campaign-icon.py badge <base.png or .ico> <claude|agy|codex|watch|stop> <target.ico>\n"
-         "       campaign-icon.py overlay <base.png or .ico> <claude|agy|codex|wordpress|site> <target.ico>\n"
+         "       campaign-icon.py overlay <base.png or .ico> <claude|agy|codex|wordpress|vscode|site> <target.ico>\n"
          "       campaign-icon.py frames <large.png> <small.png> <target.ico>")
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+MAX_DIMENSION = 4096
+MAX_ICO_PIXELS = 4096 * 4096
 SMALL_UP_TO = 64  # frames up to this size come from the heavier small drawing, where thin lines would close up
 MARK_FROM = 32  # below this a mark is a smudge: the colour alone tells the runners apart
 OVERSAMPLE = 4
@@ -88,9 +91,11 @@ MARKS["site"] = ("0 0 24 24", _globe())
 # The WordPress logo, the W in its ring: Wikimedia Commons, WordPress_blue_logo.svg, its five paths joined, each opening with an absolute M (and the third its first line written as a relative l) as it does on its own. The
 # WordPress Foundation's trademark, drawn only into a launcher icon on the operator's own machine.
 MARKS["wordpress"] = ("0 0 122.52 122.523", "M8.708 61.26c0 20.802 12.089 38.779 29.619 47.298l-25.069-68.686c-2.916 6.536-4.55 13.769-4.55 21.388z" "M96.74 58.608c0-6.495-2.333-10.993-4.334-14.494-2.664-4.329-5.161-7.995-5.161-12.324 0-4.831 3.664-9.328 8.825-9.328.233 0 .454.029.681.042-9.35-8.566-21.807-13.796-35.489-13.796-18.36 0-34.513 9.42-43.91 23.688 1.233.037 2.395.063 3.382.063 5.497 0 14.006-.667 14.006-.667 2.833-.167 3.167 3.994.337 4.329 0 0-2.847.335-6.015.501l19.138 56.925 11.501-34.493-8.188-22.434c-2.83-.166-5.511-.501-5.511-.501-2.832-.166-2.5-4.496.332-4.329 0 0 8.679.667 13.843.667 5.496 0 14.006-.667 14.006-.667 2.835-.167 3.168 3.994.337 4.329 0 0-2.853.335-6.015.501l18.992 56.494 5.242-17.517c2.272-7.269 4.001-12.49 4.001-16.989z" "M62.184 65.857l-15.768 45.819c4.708 1.384 9.687 2.141 14.846 2.141 6.12 0 11.989-1.058 17.452-2.979-.141-.225-.269-.464-.374-.724z" "M107.376 36.046c.226 1.674.354 3.471.354 5.404 0 5.333-.996 11.328-3.996 18.824l-16.053 46.413c15.624-9.111 26.133-26.038 26.133-45.426.001-9.137-2.333-17.729-6.438-25.215z" "M61.262 0c-33.779 0-61.262 27.481-61.262 61.26 0 33.783 27.483 61.263 61.262 61.263 33.778 0 61.265-27.48 61.265-61.263-.001-33.779-27.487-61.26-61.265-61.26zm0 119.715c-32.23 0-58.453-26.223-58.453-58.455 0-32.23 26.222-58.451 58.453-58.451 32.229 0 58.45 26.221 58.45 58.451 0 32.232-26.221 58.455-58.45 58.455z")
+MARKS["vscode"] = ("0 0 256 256", "M181.534 254.252a15.934 15.934 0 0 0 12.7-.488l52.706-25.361a16.002 16.002 0 0 0 9.06-14.42V42.018c0-6.15-3.522-11.754-9.06-14.42L194.234 2.238a15.939 15.939 0 0 0-18.185 3.097l-100.9 92.052-43.95-33.361a10.655 10.655 0 0 0-13.614.605L3.49 77.453c-4.648 4.227-4.653 11.54-.011 15.774L41.593 128 3.478 162.773c-4.642 4.235-4.637 11.547.011 15.775l14.097 12.822a10.655 10.655 0 0 0 13.613.606l43.95-33.362 100.9 92.053a15.915 15.915 0 0 0 5.485 3.585ZM192.039 69.885V186.115L115.479 128Z")
 # An everyday link's mark: (the filled square's colour, the mark drawn in white). The agents keep their runner
-# colours; WordPress is its own blue, and a site link the globe.
-OVERLAYS = {**RUNNERS, "wordpress": ("#21759B", "wordpress"), "site": ("#2563EB", "site")}
+# colours; WordPress and VS Code are their own blues, and a site link the globe.
+OVERLAYS = {**RUNNERS, "wordpress": ("#21759B", "wordpress"), "vscode": ("#007ACC", "vscode"),
+            "site": ("#2563EB", "site")}
 
 
 # --- PNG ---------------------------------------------------------------------------------------------------------
@@ -101,12 +106,21 @@ def read_png(data: bytes) -> tuple[int, int, bytearray]:
         raise ValueError("not a PNG")
     pos, idat, palette, alpha_table = 8, bytearray(), None, None
     width = height = depth = colour = interlace = 0
+    seen_ihdr = False
+    seen_iend = False
     while pos < len(data):
+        if pos + 8 > len(data):
+            raise ValueError("truncated PNG chunk")
         length, kind = struct.unpack_from(">I4s", data, pos)
+        if pos + 12 + length > len(data):
+            raise ValueError("truncated PNG chunk")
         body = data[pos + 8:pos + 8 + length]
         pos += 12 + length
         if kind == b"IHDR":
+            if len(body) != 13:
+                raise ValueError("invalid PNG IHDR chunk")
             width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            seen_ihdr = True
         elif kind == b"PLTE":
             palette = body
         elif kind == b"tRNS":
@@ -114,16 +128,49 @@ def read_png(data: bytes) -> tuple[int, int, bytearray]:
         elif kind == b"IDAT":
             idat += body
         elif kind == b"IEND":
+            seen_iend = True
             break
+    if not seen_iend:
+        raise ValueError("truncated PNG: missing IEND chunk")
+    if not seen_ihdr or width <= 0 or height <= 0:
+        raise ValueError("invalid PNG dimensions")
+    if width > MAX_DIMENSION or height > MAX_DIMENSION:
+        raise ValueError(f"PNG dimensions exceed {MAX_DIMENSION}x{MAX_DIMENSION}")
     if depth != 8 or interlace:
         raise ValueError("only 8-bit, non-interlaced PNG is read")
-    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
+    channels_by_colour = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+    if colour not in channels_by_colour:
+        raise ValueError(f"unsupported PNG colour type {colour}")
+    channels = channels_by_colour[colour]
     stride = width * channels
-    raw = zlib.decompress(bytes(idat))
+    expected = height * (1 + stride)
+    try:
+        decomp = zlib.decompressobj()
+        raw = decomp.decompress(bytes(idat), expected + 1)
+        if len(raw) <= expected:
+            raw += decomp.flush(expected + 1 - len(raw))
+    except zlib.error as exc:
+        raise ValueError(f"corrupt PNG image data: {exc}") from exc
+    if len(raw) > expected or decomp.unconsumed_tail or not decomp.eof:
+        raise ValueError("PNG image data exceeds declared dimensions")
+    if len(raw) < expected:
+        raise ValueError("PNG image data is truncated")
+    trns_rgb = None
+    trns_gray = None
+    if colour == 2 and alpha_table is not None:
+        if len(alpha_table) != 6:
+            raise ValueError("invalid RGB tRNS chunk")
+        trns_rgb = struct.unpack(">HHH", alpha_table)
+    elif colour == 0 and alpha_table is not None:
+        if len(alpha_table) != 2:
+            raise ValueError("invalid greyscale tRNS chunk")
+        trns_gray = struct.unpack(">H", alpha_table)[0]
     rows, prev, pos = [], bytearray(stride), 0
     for _ in range(height):
         kind, line = raw[pos], bytearray(raw[pos + 1:pos + 1 + stride])
         pos += 1 + stride
+        if kind not in (0, 1, 2, 3, 4):
+            raise ValueError(f"unsupported PNG filter {kind}")
         for i in range(stride):
             left = line[i - channels] if i >= channels else 0
             up = prev[i]
@@ -147,15 +194,21 @@ def read_png(data: bytes) -> tuple[int, int, bytearray]:
             if colour == 6:
                 out[o:o + 4] = line[x * 4:x * 4 + 4]
             elif colour == 2:
-                out[o:o + 4] = bytes(line[x * 3:x * 3 + 3]) + b"\xff"
+                r, g, b = line[x * 3], line[x * 3 + 1], line[x * 3 + 2]
+                alpha = 0 if trns_rgb is not None and (r, g, b) == trns_rgb else 255
+                out[o:o + 4] = bytes((r, g, b, alpha))
             elif colour == 0:
-                out[o:o + 4] = bytes((line[x],) * 3) + b"\xff"
+                g = line[x]
+                alpha = 0 if trns_gray is not None and g == trns_gray else 255
+                out[o:o + 4] = bytes((g, g, g, alpha))
             elif colour == 4:
                 out[o:o + 4] = bytes((line[x * 2],) * 3) + bytes((line[x * 2 + 1],))
             else:
                 if palette is None:
                     raise ValueError("a palette PNG without its palette")
                 index = line[x]
+                if index * 3 + 3 > len(palette):
+                    raise ValueError("PNG palette index out of range")
                 alpha = alpha_table[index] if alpha_table and index < len(alpha_table) else 255
                 out[o:o + 4] = bytes(palette[index * 3:index * 3 + 3]) + bytes((alpha,))
     return width, height, out
@@ -210,14 +263,38 @@ def pack_ico(frames: list[tuple[int, bytes]]) -> bytes:
     return head + entries + blobs
 
 
+def _png_dimensions(data: bytes) -> tuple[int, int]:
+    """Read PNG (width, height) from IHDR before allocating any pixel buffer."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 33:
+        raise ValueError("truncated PNG header")
+    length, kind = struct.unpack_from(">I4s", data, 8)
+    if kind != b"IHDR" or length != 13:
+        raise ValueError("invalid PNG IHDR chunk")
+    width, height = struct.unpack_from(">II", data, 16)
+    if width <= 0 or height <= 0 or width > MAX_DIMENSION or height > MAX_DIMENSION:
+        raise ValueError(f"PNG dimensions exceed {MAX_DIMENSION}x{MAX_DIMENSION}")
+    return width, height
+
+
 def read_ico(data: bytes) -> dict[int, tuple[int, int, bytearray]]:
     """The PNG frames of a Windows icon, by size."""
+    if len(data) < 6:
+        raise ValueError("truncated ICO header")
     count = struct.unpack_from("<HHH", data, 0)[2]
+    if 6 + 16 * count > len(data):
+        raise ValueError("truncated ICO directory")
     frames = {}
+    total_pixels = 0
     for i in range(count):
         w, _, _, _, _, _, length, offset = struct.unpack_from("<BBBBHHII", data, 6 + 16 * i)
+        if offset + length > len(data):
+            raise ValueError("truncated ICO frame")
         blob = data[offset:offset + length]
         if blob[:8] == b"\x89PNG\r\n\x1a\n":
+            pw, ph = _png_dimensions(blob)
+            total_pixels += pw * ph
+            if total_pixels > MAX_ICO_PIXELS:
+                raise ValueError("ICO total pixel budget exceeded")
             frames[w or 256] = read_png(blob)
     if not frames:
         raise ValueError("the icon holds no PNG frame")
@@ -425,7 +502,7 @@ def hex_colour(value: str) -> tuple[int, int, int]:
 
 
 def badge_frame(size: int, rgba: bytearray, fill: str, mark: str | None) -> bytearray:
-    """`rgba` (a `size`-square frame) with the runner's badge in the bottom right: Office's geometry, a white ring
+    """`rgba` (a `size`-square frame) with the runner's badge in the bottom right: standard badge geometry, a white ring
     around the runner's colour, and the mark in white from MARK_FROM pixels up."""
     out = bytearray(rgba)
     radius = size * 0.24
@@ -452,10 +529,13 @@ def base_frames(source: Path) -> dict[int, tuple[int, int, bytearray]]:
 
 
 def frame_at(frames: dict, size: int) -> bytearray:
-    """The base frame of exactly `size` pixels, or the smallest larger one area-averaged down."""
-    if size in frames and frames[size][0] == size:
+    """The base frame of exactly `size` square pixels, or the smallest larger one area-averaged down."""
+    if size in frames and frames[size][0] == size and frames[size][1] == size:
         return bytearray(frames[size][2])
-    larger = sorted(k for k in frames if (frames[k][0] >= size)) or sorted(frames, key=lambda k: -frames[k][0])
+    larger = sorted((k for k in frames if min(frames[k][0], frames[k][1]) >= size),
+                    key=lambda k: (max(frames[k][0], frames[k][1]), k))
+    if not larger:
+        larger = sorted(frames, key=lambda k: (-min(frames[k][0], frames[k][1]), -max(frames[k][0], frames[k][1]), k))
     width, height, rgba = frames[larger[0]]
     return resize(width, height, rgba, size)
 
